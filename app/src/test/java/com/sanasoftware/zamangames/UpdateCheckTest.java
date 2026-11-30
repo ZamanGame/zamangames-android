@@ -7,7 +7,7 @@ import org.junit.Test;
 
 public class UpdateCheckTest {
     static String m(int code, String url) { return "{\"schema\":1,\"latest_apk\":{\"version_name\":\"0.11.0\",\"version_code\":" + code + ",\"url\":\"" + url + "\"}}"; }
-    @Test public void newerAccepted() { assertTrue(UpdateCheck.parse(m(11, "https://github.com/ZamanGame/zamangames/releases/x.apk"), 10).optBoolean("newer")); }
+    @Test public void newerAccepted() { assertTrue(UpdateCheck.parse(m(11, "https://github.com/ZamanGame/zaman-cores/releases/x.apk"), 10).optBoolean("newer")); }
     @Test public void sameOrOlderIgnored() { assertFalse(UpdateCheck.parse(m(10, "https://github.com/ZamanGame/a"), 10).optBoolean("newer")); }
     @Test public void foreignUrlRejected() { assertFalse(UpdateCheck.parse(m(11, "https://evil.example/a.apk"), 10).optBoolean("newer")); assertFalse(UpdateCheck.parse(m(11, "http://github.com/ZamanGame/a"), 10).optBoolean("newer")); }
     @Test public void badJsonSilent() { assertFalse(UpdateCheck.parse("<html>", 10).optBoolean("newer")); assertFalse(UpdateCheck.parse("{\"schema\":2}", 10).optBoolean("newer")); }

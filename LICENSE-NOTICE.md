@@ -1,8 +1,8 @@
 # Licenses (Zaman Games for Android)
 
 This app is open source under the **GNU General Public License v3.0** (GPL-3.0-or-later) because it includes
-LibretroDroid (GPL-3.0). The full source of the Android app, including our LibretroDroid patch, is in this folder (`android/`)
-of https://github.com/ZamanGame/zamangames . License text: https://www.gnu.org/licenses/gpl-3.0.txt (copy in `libretrodroid/LICENSE`).
+LibretroDroid (GPL-3.0). The full source of the Android app, including our LibretroDroid patch, is the root of this repository
+https://github.com/ZamanGame/zamangames-android (private for now; the source is provided to anyone who receives the app, as GPL requires). License text: https://www.gnu.org/licenses/gpl-3.0.txt (copy in `libretrodroid/LICENSE`).
 
 ## Components
 - LibretroDroid 0.14.0, GPL-3.0, by Filippo Scognamiglio. https://github.com/Swordfish90/LibretroDroid . Patched copy in `libretrodroid/` (see `libretrodroid/ZAMAN-PATCH.txt`: adds a full-screen stretch mode).
