@@ -106,6 +106,7 @@ public class Bridge {
         "https://f-droid.org/packages/com.retroarch/",
         "https://docs.libretro.com/guides/install-android/",
         "https://github.com/ZamanGame/zaman-cores/releases/latest",
+        "https://github.com/ZamanGame/zamangames-releases/releases",
         // free/homebrew source pages the library's "حمّل" opens for systems with no direct link (kept in step with HOMEBREW in features/library.js, checked by test/library.test.js)
         "https://github.com/retrobrews/nes-games",
         "https://github.com/retrobrews/snes-games",

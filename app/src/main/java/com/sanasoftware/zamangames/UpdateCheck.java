@@ -4,7 +4,7 @@ import org.json.JSONObject;
 
 /** Parses the public manifest.json of the mirror repo. Pure logic so it can be unit tested. The app never downloads cores, only tells the user a newer APK exists. */
 final class UpdateCheck {
-    static final String MANIFEST_URL = "https://github.com/ZamanGame/zaman-cores/releases/latest/download/manifest.json";
+    static final String MANIFEST_URL = "https://github.com/ZamanGame/zamangames-releases/releases/download/android-latest/manifest.json";
     static final String URL_PREFIX = "https://github.com/ZamanGame/";
     private UpdateCheck() { }
 
