@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;">
+<link rel="stylesheet" href="gamemenu.css"><title>قايمة اللعبة (تجريبي)</title></head>
+<body>
+<main class="card">
+  <h1>ألعاب زمان <span class="tag">قايمة تجريبية</span></h1>
+  <nav class="tabs" id="tabs"><button data-t="0" class="on">اللعبة</button><button data-t="1">الشاشة</button><button data-t="2">الدراع</button></nav>
+  <button class="big pri" id="resume">كمّل اللعب</button>
+  <section id="t0">
+    <div class="tiles">
+      <button id="qs"><b>حفظ سريع</b><small>خانة 1</small></button>
+      <button id="shot"><b>صورة</b><small>شاركها</small></button>
+      <button id="rst"><b>من الأول</b><small>بتأكيد</small></button>
+    </div>
+    <h2>الخانات</h2><div class="slots" id="save"></div>
+    <h2>ارجع لخانة</h2><div class="slots" id="load"></div>
+    <button class="big dng" id="exit">اخرج للمكتبة (بيحفظ مكانك لوحده)</button>
+  </section>
+  <section id="t1" hidden></section>
+  <section id="t2" hidden></section>
+  <p id="msg" class="msg" role="status"></p>
+  <button class="link" id="old">ارجع للقايمة القديمة</button>
+</main>
+<div id="ask" class="ask" hidden><div class="box"><p id="askT"></p><button class="big dng" id="askY">أيوه</button><button class="big" id="askN">لأ</button></div></div>
+<script src="gamemenu.js"></script>
+</body></html>

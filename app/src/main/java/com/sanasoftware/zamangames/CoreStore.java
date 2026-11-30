@@ -1,0 +1,205 @@
+package com.sanasoftware.zamangames;
+
+import android.content.Context;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * Cores downloaded after install (missing ones, or newer builds of the bundled ones). Source is only the manifest.json "cores" list of the ZamanGame mirror.
+ * Every file is checked (size cap, sha256 from the manifest, 64-bit ARM ELF header) before it is stored read-only in filesDir/cores. The bundled core
+ * stays as the fallback, so a bad download or a core that crashes can never leave the user without a working one. No BIOS, ROM or firmware is ever fetched.
+ * The Play flavor never downloads code.
+ */
+final class CoreStore {
+    static final String ABI = "arm64-v8a";
+    /** Fixed (non-latest) release that holds only the core files and cores.json, so APK releases never move it. */
+    static final String CORES_BASE = "https://github.com/ZamanGame/zaman-cores/releases/download/cores/";
+    static final String CORES_URL = CORES_BASE + "cores.json";
+    static final long MAX_SIZE = 80L * 1024 * 1024;
+    private static final Pattern NAME = Pattern.compile("[a-z0-9_]{2,40}");
+    private static final Pattern SHA = Pattern.compile("[0-9a-f]{64}");
+    private CoreStore() { }
+
+    static final class Entry {
+        final String name, url, sha256; final long size; final List<String> systems;
+        Entry(String name, String url, String sha256, long size, List<String> systems) { this.name = name; this.url = url; this.sha256 = sha256; this.size = size; this.systems = systems; }
+    }
+
+    /** Valid entries of manifest.cores. Anything with a bad name, ABI, URL, sha or size is dropped, never repaired. */
+    static List<Entry> parse(String manifest) {
+        List<Entry> out = new ArrayList<>();
+        try {
+            JSONObject m = new JSONObject(manifest);
+            if (m.optInt("schema", 0) != 1) return out;
+            JSONArray a = m.optJSONArray("cores");
+            if (a == null) return out;
+            for (int i = 0; i < a.length() && i < 40; i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o == null) continue;
+                String name = o.optString("name", ""), url = o.optString("url", ""), sha = o.optString("sha256", "").toLowerCase(Locale.ROOT);
+                if (url.isEmpty() && o.optString("file", "").matches("lib[a-z0-9_]{2,60}\\.so")) url = CORES_BASE + o.optString("file");
+                long size = o.optLong("bytes", o.optLong("size", 0));
+                if (!NAME.matcher(name).matches() || !ABI.equals(o.optString("abi", "")) || !o.optString("commit", "").matches("[0-9a-f]{7,40}") || !o.optString("source_url", "").startsWith("https://") || o.optString("license", "").trim().isEmpty() || !SHA.matcher(sha).matches()) continue;
+                if (!url.startsWith(UpdateCheck.URL_PREFIX) || url.length() > 600 || !url.endsWith(".so")) continue;
+                if (size <= 0 || size > MAX_SIZE) continue;
+                List<String> sys = new ArrayList<>();
+                JSONArray sa = o.optJSONArray("systems");
+                if (sa != null) for (int k = 0; k < sa.length(); k++) { String s = sa.optString(k, ""); if (NAME.matcher(s).matches()) sys.add(s); }
+                out.add(new Entry(name, url, sha, size, sys));
+            }
+        } catch (Exception e) { return new ArrayList<>(); }
+        return out;
+    }
+
+    /** 64-bit little-endian ELF for AArch64 (EM_AARCH64 = 183), shared object. */
+    static boolean isArm64Elf(byte[] h) {
+        return h != null && h.length >= 20 && h[0] == 0x7f && h[1] == 'E' && h[2] == 'L' && h[3] == 'F' && h[4] == 2 && h[5] == 1
+            && (h[16] & 0xff) == 3 && (h[18] & 0xff) == 0xB7 && h[19] == 0;
+    }
+
+    /** True when the manifest build is not the one already installed (or nothing is installed). */
+    static boolean needsInstall(Entry e, String installedSha) { return installedSha == null || !installedSha.equals(e.sha256); }
+
+    // ---- state: filesDir/cores/state.json = {"<name>":{"sha":..,"file":..,"systems":[..]}} , bad = sha list ----
+    private static File dir(Context c) { File d = new File(c.getFilesDir(), "cores"); d.mkdirs(); return d; }
+    private static JSONObject state(Context c) {
+        try (InputStream in = new java.io.FileInputStream(new File(dir(c), "state.json"))) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); byte[] x = new byte[4096]; int n; while ((n = in.read(x)) > 0) b.write(x, 0, n);
+            return new JSONObject(b.toString("UTF-8"));
+        } catch (Exception e) { return new JSONObject(); }
+    }
+    private static void save(Context c, JSONObject s) {
+        try { File t = new File(dir(c), "state.tmp"); try (FileOutputStream o = new FileOutputStream(t)) { o.write(s.toString().getBytes("UTF-8")); } t.renameTo(new File(dir(c), "state.json")); } catch (Exception ignored) { }
+    }
+    private static boolean isBad(JSONObject s, String sha) { JSONArray b = s.optJSONArray("bad"); if (b != null) for (int i = 0; i < b.length(); i++) if (sha.equals(b.optString(i))) return true; return false; }
+
+    /** The file the player should load: a good downloaded build if there is one, else the bundled core, else null. */
+    /** Pure choice: a good downloaded core wins, then the bundled one, else null (core missing: the caller must tell the user, never fail silently). */
+    static String choose(String downloaded, boolean downloadedOk, String bundledPath, boolean bundledExists) {
+        if (downloaded != null && downloadedOk) return downloaded;
+        return bundledExists ? bundledPath : null;
+    }
+
+    static String pick(Context c, String core) {
+        try {
+            JSONObject s = state(c), e = s.optJSONObject(core);
+            if (e != null && !BuildConfigPlay.on()) {
+                File f = new File(dir(c), e.optString("file", "x"));
+                if (f.isFile() && !isBad(s, e.optString("sha")) && f.length() > 0) return f.getAbsolutePath();
+            }
+        } catch (Exception ignored) { }
+        File b = new File(c.getApplicationInfo().nativeLibraryDir, "lib" + core + "_libretro_android.so");
+        return b.exists() ? b.getAbsolutePath() : null;
+    }
+
+    static boolean isDownloaded(Context c, String path) { return path != null && path.startsWith(dir(c).getAbsolutePath()); }
+
+    /** The player calls this when a downloaded core did not finish a run cleanly: it is skipped from now on (the bundled one is used) until a different build arrives. */
+    static void markBad(Context c, String path) {
+        try {
+            JSONObject s = state(c); java.util.Iterator<String> it = s.keys();
+            while (it.hasNext()) { String k = it.next(); if ("bad".equals(k)) continue; JSONObject e = s.optJSONObject(k); if (e != null && path.endsWith(e.optString("file", "\u0000"))) { JSONArray b = s.optJSONArray("bad"); if (b == null) b = new JSONArray(); b.put(e.optString("sha")); s.put("bad", b); } }
+            save(c, s);
+        } catch (Exception ignored) { }
+    }
+
+    /** system id -> core name for downloaded cores that declare systems the bundled table does not know. */
+    static Map<String, String> extraSystems(Context c) {
+        Map<String, String> m = new HashMap<>();
+        try {
+            JSONObject s = state(c); java.util.Iterator<String> it = s.keys();
+            while (it.hasNext()) { String k = it.next(); JSONObject e = s.optJSONObject(k); if (e == null || "bad".equals(k)) continue; JSONArray a = e.optJSONArray("systems"); if (a != null) for (int i = 0; i < a.length(); i++) m.put(a.optString(i), k); }
+        } catch (Exception ignored) { }
+        return m;
+    }
+
+    static String sha256(File f) throws Exception {
+        MessageDigest d = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new java.io.FileInputStream(f)) { byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) d.update(b, 0, n); }
+        StringBuilder sb = new StringBuilder(); for (byte x : d.digest()) sb.append(String.format("%02x", x)); return sb.toString();
+    }
+
+    /** Downloads, verifies and installs one core. Returns "ok", "same" (already installed) or a short error code. Never throws. */
+    interface Progress { void on(long done, long total); }
+
+    static String install(Context c, Entry e) { return install(c, e, null); }
+
+    static String install(Context c, Entry e, Progress pr) {
+        if (BuildConfigPlay.on()) return "play";
+        File tmp = null;
+        try {
+            JSONObject s = state(c), cur = s.optJSONObject(e.name);
+            if (cur != null && e.sha256.equals(cur.optString("sha")) && new File(dir(c), cur.optString("file", "x")).isFile()) return "same";
+            tmp = new File(dir(c), e.name + ".part");
+            java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(e.url).openConnection();
+            h.setConnectTimeout(10000); h.setReadTimeout(20000); h.setInstanceFollowRedirects(true);
+            if (h.getResponseCode() != 200) return "http";
+            String host = h.getURL().getHost();
+            if (!(host.equals("github.com") || host.endsWith(".githubusercontent.com"))) return "host";
+            long tot = 0;
+            try (InputStream in = h.getInputStream(); FileOutputStream o = new FileOutputStream(tmp)) {
+                byte[] b = new byte[65536]; int n;
+                while ((n = in.read(b)) > 0) { tot += n; if (tot > e.size || tot > MAX_SIZE) { return "size"; } o.write(b, 0, n); if (pr != null) pr.on(tot, e.size); }
+            }
+            if (tot != e.size) return "size";
+            byte[] head = new byte[20];
+            try (InputStream in = new java.io.FileInputStream(tmp)) { if (in.read(head) < 20) return "elf"; }
+            if (!isArm64Elf(head)) return "elf";
+            if (!e.sha256.equals(sha256(tmp))) return "sha";
+            String fn = "lib" + e.name + "_" + e.sha256.substring(0, 12) + ".so";
+            File dest = new File(dir(c), fn);
+            if (!tmp.renameTo(dest)) return "move";
+            dest.setReadOnly();   // Android 14+ refuses to load a writable native library
+            tmp = null;
+            JSONObject ne = new JSONObject().put("sha", e.sha256).put("file", fn).put("systems", new JSONArray(e.systems));
+            String old = cur == null ? null : cur.optString("file", null);
+            s.put(e.name, ne); save(c, s);
+            if (old != null && !old.equals(fn)) new File(dir(c), old).delete();
+            return "ok";
+        } catch (Exception ex) { return "error"; }
+        finally { if (tmp != null) tmp.delete(); }
+    }
+
+    /** Fetches cores.json from the fixed cores release (silent on any failure) and installs what is missing or outdated. */
+    /** cores.json text from the fixed release, or null (offline, not published, too big). Never throws. */
+    static String fetchRemote() {
+        try {
+            java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(CORES_URL).openConnection();
+            h.setConnectTimeout(8000); h.setReadTimeout(8000); h.setInstanceFollowRedirects(true); h.setUseCaches(false);
+            if (h.getResponseCode() != 200) return null;
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            try (InputStream in = h.getInputStream()) { byte[] b = new byte[4096]; int n, tot = 0; while ((n = in.read(b)) > 0) { tot += n; if (tot > 200_000) return null; bo.write(b, 0, n); } }
+            return bo.toString("UTF-8");
+        } catch (Exception e) { return null; }
+    }
+
+    static String syncRemote(Context c) {
+        if (BuildConfigPlay.on()) return "play";
+        String j = fetchRemote();
+        return j == null ? "offline" : syncFromManifest(c, j);
+    }
+
+    /** Short error code for the UI when a core the user asked for cannot be installed. */
+    static String errorCode(String r) { return "http".equals(r) || "offline".equals(r) || "error".equals(r) ? "network" : "play".equals(r) ? "core_play" : "core_bad"; }
+
+    /** Reads the cores list and installs what is missing or outdated. Needed = builds listed in the manifest that differ from what is installed. */
+    static String syncFromManifest(Context c, String manifestJson) {
+        if (BuildConfigPlay.on()) return "play";
+        int ok = 0, fail = 0;
+        for (Entry e : parse(manifestJson)) {
+            String r = install(c, e);
+            if (r.equals("ok")) ok++; else if (!r.equals("same")) { fail++; ZgLog.w("cores", "install " + e.name + " -> " + r); }
+        }
+        return ok + "/" + fail;
+    }
+}

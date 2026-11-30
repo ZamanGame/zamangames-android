@@ -1,0 +1,34 @@
+/* ميزات: البحث (الصوتي والمكتوب)، يوميات الذكريات، شرح الأزرار. ألوان وخطوط نفس ستايل m19. */
+
+/* ---- الإهداء والشعار (قرار المستخدم النهائي) ---- */
+.dedline{display:flex;align-items:center;justify-content:center;gap:8px}
+.zgSlogan{margin:2px 0 0;color:var(--acc2);font-size:16px;font-weight:700}
+
+/* ---- البحث ---- */
+.zgSearch{display:flex;gap:10px;margin-top:12px}
+#zgSearchInput{flex:1;min-height:52px;border:1px solid var(--line);border-radius:16px;background:var(--bg2);color:var(--text);font:inherit;padding:0 16px;outline:none}
+#zgSearchInput:focus{border-color:var(--acc2)}
+#zgSearchInput::placeholder{color:var(--mut)}
+.zgMic{flex:0 0 52px;height:52px;border:0;border-radius:16px;background:var(--card);color:var(--text);display:flex;align-items:center;justify-content:center}
+.zgMic:active{transform:scale(.95)}
+.icon svg{display:block;margin:auto}
+.zgEmpty{margin:8px 4px 0}
+
+/* ---- يوميات الذكريات ---- */
+.zgMemRow{border:1px solid var(--line);border-radius:18px;background:var(--card);padding:12px 14px;margin-top:12px}
+.zgMemTop{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.zgMemRow .small{margin-top:2px}
+.zgMemNote{display:block;width:100%;margin-top:10px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--text);font:inherit;font-size:15px;padding:10px 12px;resize:none;outline:none}
+.zgMemNote:focus{border-color:var(--acc2)}
+.zgMemNote::placeholder{color:var(--mut)}
+.zgMemSave{margin-top:8px;min-height:44px;padding:0 18px;border:0;border-radius:14px;background:var(--acc);color:#fff;font-size:15px;font-weight:700}
+.zgMemEmpty{margin:18px 4px;color:var(--mut)}
+
+/* ---- شرح الأزرار ---- */
+.zgTut .panel{text-align:center}
+.zgTutArt{margin:6px auto 2px;max-width:320px;direction:ltr}
+.zgTutTitle{margin:4px 0 2px;font-size:20px}
+.zgTutBody{margin:0 0 10px;color:var(--mut);font-size:15px;min-height:66px}
+.zgTutDots{display:flex;gap:8px;justify-content:center;margin-bottom:14px}
+.zgTutDots i{width:8px;height:8px;border-radius:50%;background:var(--line);display:inline-block}
+.zgTutDots i.on{background:var(--acc2)}

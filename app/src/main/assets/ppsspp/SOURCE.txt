@@ -1,0 +1,1 @@
+PPSSPP resource files (atlas, fonts, shaders, compat.ini, en_US.ini) from https://github.com/hrydgard/ppsspp/tree/master/assets . PPSSPP is GPL v2 or later. These are the emulator's own files, not BIOS or firmware.

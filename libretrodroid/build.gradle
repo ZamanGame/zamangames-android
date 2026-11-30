@@ -1,0 +1,28 @@
+// Vendored copy of LibretroDroid 0.14.0 (GPL-3.0, https://github.com/Swordfish90/LibretroDroid) with one patch:
+// ViewportAlignment.STRETCH fills the whole screen. See ZAMAN-PATCH.txt. Built locally, arm64 only.
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace = "com.swordfish.libretrodroid"
+    compileSdk 35
+    ndkVersion '26.1.10909125'
+
+    defaultConfig {
+        minSdk 29
+        consumerProguardFiles 'consumer-rules.pro'
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static' } }
+    }
+    buildTypes { release { minifyEnabled false } }
+    externalNativeBuild { cmake { version '3.22.1'; path 'src/main/cpp/CMakeLists.txt' } }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+    api 'androidx.lifecycle:lifecycle-runtime-ktx:2.5.1'
+}

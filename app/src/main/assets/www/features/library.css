@@ -1,0 +1,32 @@
+/* المكتبة (m24) */
+#zgLib .sec { margin: 18px 0 6px; }
+#zgLib input[type=url], .zgSel { width: 100%; box-sizing: border-box; padding: 12px; border-radius: 12px; border: 1px solid #1d3b6b; background: #0a1c3c; color: #e8edf4; font: inherit; margin: 6px 0; }
+#zgLib input[type=url] { direction: ltr; text-align: left; }
+.zgLine { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.zgLine .zgSel { flex: 1; min-width: 120px; margin: 0; }
+.zgGo { background: #0465a6; color: #fff; border: 0; border-radius: 12px; padding: 11px 18px; font: inherit; font-weight: 700; min-height: 44px; }
+.zgMini { background: #0c2a55; color: #8fc1ea; border: 1px solid #1d3b6b; border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 13px; min-height: 40px; margin: 6px 0 0 6px; }
+.zgLibRow, .zgJob { background: #071f45; border-radius: 14px; padding: 10px 12px; margin: 8px 0; box-sizing: border-box; }
+.zgLibTop { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.zgLibTxt { min-width: 0; flex: 1; }
+.zgLibTxt .gname { font-weight: 700; overflow-wrap: anywhere; }
+.zgAdd { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+.zgAdd input { margin: 0 !important; }
+.zgBar { height: 8px; border-radius: 6px; background: #0c2a55; overflow: hidden; margin: 8px 0 4px; }
+.zgBar i { display: block; height: 100%; background: #0465a6; transition: width .3s; }
+.zgBar.ind i { background: linear-gradient(90deg, #0465a6, #8fc1ea); }
+.zgJob .ok { color: #7bd88f; }
+.zgSwRow { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
+.zgWatch { margin-top: 6px; }
+
+.zgLibTxt .gname, .zgJob .gname { white-space: normal; overflow: visible; text-overflow: clip; unicode-bidi: plaintext; text-align: right; }
+.zgNum { direction: ltr; text-align: right; }
+
+.zgAdv { margin-top: 22px; border-top: 1px solid #1d3b6b; padding-top: 10px; }
+.zgAdv summary { color: #8fc1ea; font-weight: 700; padding: 10px 0; min-height: 44px; }
+.zgLic { color: #8fc1ea; }
+.zgLibRow .ok { margin-top: 6px; color: #7bd88f; }
+.zgLibRow .zgGo { min-width: 84px; }
+
+.zgHint{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--bg2)}
+.zgAddBtn{margin-inline-start:6px}

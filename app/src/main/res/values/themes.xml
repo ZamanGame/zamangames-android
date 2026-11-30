@@ -1,0 +1,7 @@
+<resources>
+    <style name="ZgTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:statusBarColor">@color/zg_navy</item>
+        <item name="android:navigationBarColor">@color/zg_navy</item>
+        <item name="android:windowBackground">@color/zg_navy</item>
+    </style>
+</resources>

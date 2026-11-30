@@ -1,0 +1,1132 @@
+package com.sanasoftware.zamangames;
+
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.DocumentsContract;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * The only door between the web UI and Android. Every method returns a JSON string.
+ * Decisions (tier, which core, intent shape) live in the JS files under assets/www/core;
+ * this class only reads device facts and does the Android calls.
+ */
+public class Bridge {
+    private static final String[] RA_PACKAGES = {"com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32"};
+    private static final int MAX_FILES = 3000;
+    private static final int MAX_DEPTH = 4;
+
+    private final Activity activity;
+    private final WebView web;
+    private static final String PREF_TREE = "tree";
+    private final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile int scanGen = 0;
+    private volatile java.util.Set<String> exts = new java.util.HashSet<>();
+
+    Bridge(Activity a, WebView w) { activity = a; web = w; }
+
+    // ---- device facts (input of capability.js) ----
+    @JavascriptInterface
+    public String getDeviceInfo() {
+        try {
+            ActivityManager am = (ActivityManager) activity.getSystemService(Context.ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            JSONObject o = new JSONObject();
+            o.put("sdk", Build.VERSION.SDK_INT);
+            o.put("ramMb", (int) (mi.totalMem / (1024 * 1024)));
+            o.put("cores", Runtime.getRuntime().availableProcessors());
+            o.put("maxMhz", maxCpuMhz());
+            o.put("is64", Build.SUPPORTED_64_BIT_ABIS != null && Build.SUPPORTED_64_BIT_ABIS.length > 0);
+            o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
+            o.put("release", Build.VERSION.RELEASE);
+            return o.toString();
+        } catch (JSONException e) { return "{}"; }
+    }
+
+    /** Highest core clock in MHz from sysfs. 0 if Android does not let us read it. */
+    private int maxCpuMhz() {
+        int best = 0;
+        for (int i = 0; i < 16; i++) {
+            File f = new File("/sys/devices/system/cpu/cpu" + i + "/cpufreq/cpuinfo_max_freq");
+            if (!f.canRead()) continue;
+            try (java.util.Scanner sc = new java.util.Scanner(f)) {
+                if (sc.hasNextLong()) best = Math.max(best, (int) (sc.nextLong() / 1000L));
+            } catch (Exception ignored) { ZgLog.w("bridge", "ignored error at line 70", ignored); }
+        }
+        return best;
+    }
+
+    // ---- RetroArch detection ----
+    @JavascriptInterface
+    public String getInstalledRetroArch() {
+        JSONArray arr = new JSONArray();
+        PackageManager pm = activity.getPackageManager();
+        for (String p : RA_PACKAGES) {
+            try { pm.getPackageInfo(p, 0); arr.put(p); } catch (PackageManager.NameNotFoundException ignored) { }
+        }
+        return arr.toString();
+    }
+
+    /** Opens the Play Store page of the given RetroArch package (only our known names). */
+    @JavascriptInterface
+    public boolean openStore(String pkg) {
+        boolean known = false;
+        for (String p : RA_PACKAGES) if (p.equals(pkg)) known = true;
+        if (!known) return false;
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg)));
+            return true;
+        } catch (ActivityNotFoundException e) {
+            try {
+                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + pkg)));
+                return true;
+            } catch (ActivityNotFoundException e2) { return false; }
+        }
+    }
+
+    /** Opens one of our verified RetroArch pages in the browser. Any other address is refused. */
+    private static final String[] ALLOWED_URLS = {
+        "https://www.retroarch.com/?page=platforms",
+        "https://f-droid.org/packages/com.retroarch/",
+        "https://docs.libretro.com/guides/install-android/",
+        "https://github.com/ZamanGame/zaman-cores/releases/latest",
+        // free/homebrew source pages the library's "حمّل" opens for systems with no direct link (kept in step with HOMEBREW in features/library.js, checked by test/library.test.js)
+        "https://github.com/retrobrews/nes-games",
+        "https://github.com/retrobrews/snes-games",
+        "https://github.com/retrobrews/md-games",
+        "https://github.com/retrobrews/gba-games",
+        "https://github.com/retrobrews/gbc-games",
+        "https://github.com/retrobrews/sms-games",
+        "https://github.com/retrobrews/atari2600-games",
+        "https://hh.gbdev.io",
+        "https://n64brew.dev/wiki/Homebrew_Projects",
+        "https://www.gamebrew.org/wiki/List_of_DS_homebrew_games",
+        "https://dreamcast.wiki/Freeware_homebrew_games"
+    };
+
+    @JavascriptInterface
+    public boolean openUrl(String url) {
+        boolean ok = false;
+        for (String u : ALLOWED_URLS) if (u.equals(url)) ok = true;
+        // the user's own site only (https, no spaces, no credentials in the address)
+        if (url != null && url.startsWith("https://zamangame.github.io/") && url.length() < 300 && !url.matches(".*[\\s@\\\\].*")) ok = true;
+        // PS2 games (shown only, this app does not run them): a Google search limited to the user's chosen page, opened in the browser. The user downloads by hand.
+        if (url != null && (url.startsWith("https://www.google.com/search?q=site%3Achdstation.com%2F") || url.startsWith("https://chdstation.com/")) && url.length() < 300 && !url.matches(".*[\\s@\\\\].*")) ok = true;
+        if (!ok) return false;
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            return true;
+        } catch (ActivityNotFoundException e) { return false; }
+    }
+
+    // ---- folder picking (system picker, no storage permission) ----
+    /** The JS side tells us which file extensions count as games, so the 3000-entry cap only counts real candidates. */
+    @JavascriptInterface
+    public void setExtensions(String csv) {
+        java.util.HashSet<String> set = new java.util.HashSet<>();
+        if (csv != null) for (String e : csv.split(",")) { e = e.trim().toLowerCase(java.util.Locale.ROOT); if (!e.isEmpty()) set.add(e); }
+        exts = set;
+    }
+
+
+    // ---- automatic folders: /storage/emulated/0/ZamanGames/<System> (all-files access; the picker stays as a fallback) ----
+    static final String[] SYSTEM_DIRS = {"NES", "SNES", "GB", "GBC", "GBA", "Genesis", "MasterSystem", "Atari", "PS1", "PSP", "N64", "NDS", "Dreamcast"};
+    static final String DIRECT = "direct";
+    static final int REQ_LEGACY_STORAGE = 4102;
+
+    boolean hasAllFiles() {
+        if (Build.VERSION.SDK_INT >= 30) return android.os.Environment.isExternalStorageManager();
+        return activity.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @JavascriptInterface
+    public boolean hasAutoAccess() { return hasAllFiles(); }
+
+    /** Opens the system's one all-files switch for this app (Android 11+), or the normal storage prompt (Android 10). */
+    @JavascriptInterface
+    public boolean isPlay() { return BuildConfig.PLAY; }
+
+    @JavascriptInterface
+    public void requestAutoAccess() {
+        if (BuildConfig.PLAY) return;
+        try {
+            ZgLog.w("storage", "request all-files access api=" + Build.VERSION.SDK_INT);
+            if (Build.VERSION.SDK_INT >= 30) {
+                Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + activity.getPackageName()));
+                try { activity.startActivity(i); }
+                catch (ActivityNotFoundException e) { activity.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+            } else {
+                activity.requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_LEGACY_STORAGE);
+            }
+        } catch (Exception e) { ZgLog.w("storage", "request failed", e); emit("folder", "{\"ok\":false,\"error\":\"no_access\"}"); }
+    }
+
+    /** Creates ZamanGames and one English-named folder per system (PS2 too, only to keep games in), a small README in each so file managers list it, and asks the media scanner to index them. */
+    @JavascriptInterface
+    public String ensureFolders() {
+        try {
+            File root = new File(android.os.Environment.getExternalStorageDirectory(), "ZamanGames");
+            root.mkdirs();
+            JSONArray fl = new JSONArray();
+            java.util.List<String> scan = new java.util.ArrayList<>();
+            scan.add(root.getAbsolutePath());
+            java.util.List<String> dirs = new java.util.ArrayList<>(java.util.Arrays.asList(SYSTEM_DIRS)); dirs.add("PS2");
+            for (String d : dirs) {
+                File f = new File(root, d); f.mkdirs();
+                File rd = new File(f, "README.txt");
+                try { if (f.isDirectory() && !rd.exists()) java.nio.file.Files.write(rd.toPath(), ("ضع ألعاب " + d + " في الفولدر ده. Put your " + d + " games in this folder.\n").getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) { }
+                fl.put(new JSONObject().put("dir", d).put("path", f.getAbsolutePath()).put("exists", f.isDirectory()));
+                scan.add(f.getAbsolutePath()); if (rd.exists()) scan.add(rd.getAbsolutePath());
+            }
+            try { android.media.MediaScannerConnection.scanFile(activity, scan.toArray(new String[0]), null, null); } catch (Exception ignored) { ZgLog.w("bridge", "ignored error at line 181", ignored); }
+            return root.isDirectory() ? new JSONObject().put("ok", true).put("root", root.getAbsolutePath()).put("folders", fl).toString() : "{\"ok\":false,\"error\":\"mkdir_failed\"}";
+        } catch (Exception e) { return fail("mkdir_failed", e); }
+    }
+
+    private void scanDirectAsync() {
+        final int gen = ++scanGen;
+        emit("scanning", "{}");
+        pool.execute(() -> {
+            try {
+                File root = new File(android.os.Environment.getExternalStorageDirectory(), "ZamanGames");
+                JSONArray files = new JSONArray();
+                boolean[] truncated = {false};
+                walkDirect(root, 0, files, truncated, gen);
+                if (gen != scanGen) return;
+                JSONObject o = new JSONObject();
+                o.put("ok", true); o.put("rootPath", root.getAbsolutePath()); o.put("removable", false);
+                o.put("truncated", truncated[0]); o.put("files", files); o.put("auto", true);
+                java.nio.file.Files.write(cacheFile().toPath(), o.put("tree", DIRECT).toString().getBytes(StandardCharsets.UTF_8));
+                emit("folder", o.toString());
+            } catch (Exception e) { emit("folder", fail("list_failed", e)); }
+        });
+    }
+
+    private void walkDirect(File dir, int depth, JSONArray out, boolean[] truncated, int gen) throws JSONException {
+        if (depth > MAX_DEPTH || truncated[0] || gen != scanGen) return;
+        File[] list = dir.listFiles();
+        if (list == null) return;
+        for (File f : list) {
+            if (gen != scanGen) return;
+            if (f.isDirectory()) { walkDirect(f, depth + 1, out, truncated, gen); if (truncated[0]) return; }
+            else if (isCandidate(f.getName())) {
+                if (out.length() >= MAX_FILES) { truncated[0] = true; return; }
+                JSONObject j = new JSONObject();
+                j.put("name", f.getName()); j.put("path", f.getAbsolutePath()); j.put("size", f.length());
+                out.put(j);
+            }
+        }
+    }
+
+    /** Called when the app comes back from the system switch. Returns true when access is now on and a scan started. */
+    @JavascriptInterface
+    public boolean autoStart() {
+        if (!hasAllFiles()) return false;
+        ensureFolders();
+        prefs().edit().remove(PREF_TREE).putBoolean("auto", true).apply();
+        scanDirectAsync();
+        return true;
+    }
+
+    @JavascriptInterface
+    public void pickFolder() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        activity.startActivityForResult(i, MainActivity.REQ_PICK_FOLDER);
+    }
+
+    void onFolderPicked(Uri tree) {
+        if (tree == null) { emit("folder", "{\"ok\":false,\"error\":\"cancelled\"}"); return; }
+        try {
+            activity.getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) { ZgLog.w("bridge", "ignored error at line 242", ignored); }
+        prefs().edit().putString(PREF_TREE, tree.toString()).apply();
+        scanAsync(tree);
+    }
+
+    /**
+     * Called once at start. Returns the cached list (instantly) when the saved folder is still allowed, and
+     * starts a fresh scan in the background; the result arrives as a "folder" event.
+     */
+    @JavascriptInterface
+    public String startRefresh() {
+        if (hasAllFiles() && autoStart()) {
+            try {
+                File f = cacheFile();
+                if (f.exists() && f.length() < 4_000_000) {
+                    JSONObject o = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+                    if (DIRECT.equals(o.optString("tree"))) { o.put("cached", true); return o.toString(); }
+                }
+            } catch (Exception ignored) { ZgLog.w("bridge", "ignored error at line 260", ignored); }
+            return "{\"ok\":false,\"error\":\"no_cache\"}";
+        }
+        String saved = prefs().getString(PREF_TREE, null);
+        if (saved == null) return "{\"ok\":false,\"error\":\"no_folder\"}";
+        Uri tree = Uri.parse(saved);
+        if (!stillPermitted(tree)) {
+            prefs().edit().remove(PREF_TREE).apply();
+            cacheFile().delete();
+            return "{\"ok\":false,\"error\":\"folder_denied\"}";
+        }
+        scanAsync(tree);
+        try {
+            File f = cacheFile();
+            if (f.exists() && f.length() < 4_000_000) {
+                String json = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+                JSONObject o = new JSONObject(json);
+                if (saved.equals(o.optString("tree"))) { o.put("cached", true); return o.toString(); }
+            }
+        } catch (Exception ignored) { ZgLog.w("bridge", "ignored error at line 279", ignored); }
+        return "{\"ok\":false,\"error\":\"no_cache\"}";
+    }
+
+    private boolean stillPermitted(Uri tree) {
+        for (android.content.UriPermission p : activity.getContentResolver().getPersistedUriPermissions())
+            if (p.getUri().equals(tree) && p.isReadPermission()) return true;
+        return false;
+    }
+
+    private void scanAsync(final Uri tree) {
+        final int gen = ++scanGen;
+        emit("scanning", "{}");
+        pool.execute(() -> {
+            String json = listFolder(tree, gen);
+            if (json == null || gen != scanGen) return;            // a newer scan replaced this one
+            try {
+                JSONObject o = new JSONObject(json);
+                if (o.optBoolean("ok")) {
+                    o.put("tree", tree.toString());
+                    java.nio.file.Files.write(cacheFile().toPath(), o.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            } catch (Exception ignored) { ZgLog.w("bridge", "ignored error at line 301", ignored); }
+            emit("folder", json);
+        });
+    }
+
+    private android.content.SharedPreferences prefs() { return activity.getSharedPreferences("zaman", Context.MODE_PRIVATE); }
+    private File cacheFile() { return new File(activity.getFilesDir(), "list-cache.json"); }
+
+    /** Runs on the background thread. Returns null when a newer scan has started. */
+    private String listFolder(Uri tree, int gen) {
+        try {
+            String rootId = DocumentsContract.getTreeDocumentId(tree);
+            String rootPath = docIdToPath(rootId);
+            if (rootPath == null) return "{\"ok\":false,\"error\":\"unmappable_folder\"}";
+            JSONArray files = new JSONArray();
+            boolean[] truncated = {false};
+            walk(tree, rootId, 0, files, truncated, gen);
+            if (gen != scanGen) return null;
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("rootPath", rootPath);
+            o.put("removable", !rootPath.startsWith("/storage/emulated/"));
+            o.put("truncated", truncated[0]);
+            o.put("files", files);
+            return o.toString();
+        } catch (SecurityException e) {
+            prefs().edit().remove(PREF_TREE).apply();
+            return fail("folder_denied", e);
+        } catch (Exception e) {
+            return fail("list_failed", e);
+        }
+    }
+
+    private void walk(Uri tree, String docId, int depth, JSONArray out, boolean[] truncated, int gen) throws JSONException {
+        if (depth > MAX_DEPTH || truncated[0] || gen != scanGen) return;
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+        String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE};
+        try (Cursor c = activity.getContentResolver().query(children, cols, null, null, null)) {
+            if (c == null) return;
+            while (c.moveToNext()) {
+                if (gen != scanGen) return;
+                String id = c.getString(0), name = c.getString(1), mime = c.getString(2);
+                if (id == null || name == null) continue;
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    walk(tree, id, depth + 1, out, truncated, gen);
+                    if (truncated[0]) return;
+                } else if (isCandidate(name)) {
+                    if (out.length() >= MAX_FILES) { truncated[0] = true; return; }
+                    String path = docIdToPath(id);
+                    if (path == null) continue;
+                    JSONObject f = new JSONObject();
+                    f.put("name", name);
+                    f.put("path", path);
+                    f.put("size", c.isNull(3) ? -1 : c.getLong(3));
+                    out.put(f);
+                }
+            }
+        }
+    }
+
+    private boolean isCandidate(String name) {
+        if (exts.isEmpty()) return true;
+        int i = name.lastIndexOf('.');
+        return i >= 0 && exts.contains(name.substring(i + 1).toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /**
+     * "primary:Games/x" -> /storage/emulated/0/Games/x ; "1A2B-3C4D:x" -> /storage/1A2B-3C4D/x ; "raw:/abs/x" -> /abs/x.
+     * Anything else (cloud providers, "msf:123", Downloads ids) cannot be turned into a path RetroArch can open: null.
+     */
+    static String docIdToPath(String docId) {
+        if (docId == null) return null;
+        if (docId.startsWith("raw:")) { String p = docId.substring(4); return p.startsWith("/") && !p.contains("..") ? p : null; }
+        int i = docId.indexOf(':');
+        if (i < 0) return null;
+        String vol = docId.substring(0, i), rest = docId.substring(i + 1);
+        if (rest.contains("..")) return null;
+        String base;
+        if ("primary".equals(vol)) base = "/storage/emulated/0";
+        else if (vol.matches("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) base = "/storage/" + vol;
+        else return null;
+        return rest.isEmpty() ? base : base + "/" + rest;
+    }
+
+    /** Copies text to the clipboard (used by "copy problem details"). */
+    @JavascriptInterface
+    public boolean copyText(final String text) {
+        if (text == null || text.length() > 8000) return false;
+        activity.runOnUiThread(() -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Zaman Games", text));
+        });
+        return true;
+    }
+
+    /** Opens the Android share sheet with text (used by "send the error log"). */
+    @JavascriptInterface
+    public boolean shareText(final String text) {
+        if (text == null || text.length() > 8000) return false;
+        activity.runOnUiThread(() -> {
+            try {
+                android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                i.setType("text/plain"); i.putExtra(android.content.Intent.EXTRA_TEXT, text);
+                activity.startActivity(android.content.Intent.createChooser(i, "ابعت سجل الأخطاء"));
+            } catch (Exception ignored) { }
+        });
+        return true;
+    }
+
+    // ---- update notice (manifest.json of ZamanGame/zaman-cores; cores stay inside the APK) ----
+    private volatile String updateUrl, updateSha = "";
+    private final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** Checks at most every 45 seconds unless force. Silent on any failure (offline, 404, bad JSON). The result arrives as an "update" event. */
+    @JavascriptInterface
+    public void checkUpdate(final boolean force) {
+        if (BuildConfig.PLAY) return;   // Play updates come from Play
+        final android.content.SharedPreferences p = prefs();
+        long last = p.getLong("updLast", 0);
+        if (!force && System.currentTimeMillis() - last < 45L * 1000) return;   // m47: was 30 min, which made the 2-minute timer and the resume check do nothing
+        pool.execute(() -> {
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(UpdateCheck.MANIFEST_URL).openConnection();
+                c.setConnectTimeout(8000); c.setReadTimeout(8000); c.setInstanceFollowRedirects(true); c.setUseCaches(false); c.setRequestProperty("Cache-Control", "no-cache");
+                if (c.getResponseCode() != 200) { emit("update", "{\"newer\":false,\"checked\":false}"); return; }
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream in = c.getInputStream()) {
+                    byte[] buf = new byte[4096]; int n, tot = 0;
+                    while ((n = in.read(buf)) > 0) { tot += n; if (tot > 200_000) throw new java.io.IOException("too big"); bo.write(buf, 0, n); }
+                }
+                int code = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode;
+                JSONObject r = UpdateCheck.parse(bo.toString("UTF-8"), code);
+                try { CoreStore.syncRemote(activity.getApplicationContext()); } catch (Exception ignored) { }
+                p.edit().putLong("updLast", System.currentTimeMillis()).apply();
+                if (r.optBoolean("newer")) { updateUrl = r.optString("url"); updateSha = r.optString("sha256", ""); }
+                r.put("checked", true);
+                emit("update", r.toString());
+            } catch (Exception e) {
+                ZgLog.w("update", "check failed: " + e.getClass().getSimpleName());
+                emit("update", "{\"newer\":false,\"checked\":false}");
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public boolean openUpdate() {
+        if (BuildConfig.PLAY) return false;
+        String u = updateUrl;
+        if (u == null || !u.startsWith(UpdateCheck.URL_PREFIX)) return false;
+        try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u))); return true; } catch (Exception e) { return false; }
+    }
+
+    // ---- in-app update: download with progress, check sha256 from the manifest, open the Android installer (m39) ----
+    private File updateFile() { File d = new File(activity.getCacheDir(), "updates"); d.mkdirs(); return new File(d, "zamangames-update.apk"); }
+    private void upd(String json) { emit("upd", json); }
+
+    @JavascriptInterface
+    public void startUpdate() {
+        final String url = updateUrl, sha = updateSha;
+        if (url == null || !url.startsWith(UpdateCheck.URL_PREFIX)) { upd("{\"state\":\"error\",\"code\":\"no_url\"}"); return; }
+        if (sha == null || sha.length() != 64) { upd("{\"state\":\"error\",\"code\":\"no_sha\"}"); return; }
+        if (!updating.compareAndSet(false, true)) return;
+        dlPool.execute(() -> {
+            File out = updateFile();
+            try {
+                out.delete();
+                upd("{\"state\":\"start\"}");
+                String cur = url;
+                java.net.HttpURLConnection c = null;
+                for (int i = 0; i < 6; i++) {
+                    if (!cur.startsWith("https://")) throw new java.io.IOException("scheme");
+                    c = (java.net.HttpURLConnection) new java.net.URL(cur).openConnection();
+                    c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(20000);
+                    c.setRequestProperty("Accept-Encoding", "identity"); c.setRequestProperty("User-Agent", "ZamanGames-Android");
+                    int code = c.getResponseCode();
+                    if (code >= 300 && code < 400) { String loc = c.getHeaderField("Location"); c.disconnect(); if (loc == null) throw new java.io.IOException("redirect"); cur = new java.net.URL(new java.net.URL(cur), loc).toString(); c = null; continue; }
+                    break;
+                }
+                if (c == null || c.getResponseCode() != 200) { upd("{\"state\":\"error\",\"code\":\"http\"}"); return; }
+                long total = c.getContentLengthLong(), done = 0, last = 0;
+                java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                try (java.io.InputStream in = c.getInputStream(); java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
+                    byte[] buf = new byte[1 << 16]; int n;
+                    while ((n = in.read(buf)) > 0) {
+                        fo.write(buf, 0, n); md.update(buf, 0, n); done += n;
+                        long now = System.currentTimeMillis();
+                        if (now - last > 250) { last = now; upd("{\"state\":\"progress\",\"done\":" + done + ",\"total\":" + total + "}"); }
+                    }
+                }
+                upd("{\"state\":\"verifying\",\"done\":" + done + ",\"total\":" + done + "}");
+                StringBuilder hx = new StringBuilder(); for (byte b : md.digest()) hx.append(String.format("%02x", b));
+                if (!hx.toString().equals(sha)) { out.delete(); upd("{\"state\":\"error\",\"code\":\"sha\"}"); return; }
+                android.content.pm.PackageInfo pi = activity.getPackageManager().getPackageArchiveInfo(out.getAbsolutePath(), 0);
+                int curCode = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode;
+                if (pi == null || !activity.getPackageName().equals(pi.packageName) || pi.versionCode <= curCode) { out.delete(); upd("{\"state\":\"error\",\"code\":\"bad_package\"}"); return; }
+                if (!sameSigner(out)) { out.delete(); ZgLog.w("update", "signer mismatch", null); upd("{\"state\":\"error\",\"code\":\"bad_signature\"}"); return; }
+                upd("{\"state\":\"ready\"}");
+                installUpdate();
+            } catch (Exception e) {
+                ZgLog.w("update", "download failed", e);
+                upd("{\"state\":\"error\",\"code\":\"network\"}");
+            } finally { updating.set(false); }
+        });
+    }
+
+    /** True when the downloaded APK is signed by the same certificate as the installed app. */
+    private boolean sameSigner(File apk) {
+        try {
+            android.content.pm.PackageManager pm = activity.getPackageManager();
+            android.content.pm.PackageInfo n = pm.getPackageArchiveInfo(apk.getAbsolutePath(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+            android.content.pm.PackageInfo o = pm.getPackageInfo(activity.getPackageName(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+            if (n == null || n.signingInfo == null || o.signingInfo == null) return false;
+            java.util.Set<String> have = new java.util.HashSet<>();
+            for (android.content.pm.Signature s : o.signingInfo.getApkContentsSigners()) have.add(sigHash(s));
+            for (android.content.pm.Signature s : n.signingInfo.getApkContentsSigners()) if (!have.contains(sigHash(s))) return false;
+            return true;
+        } catch (Exception e) { ZgLog.w("update", "signer check failed", e); return false; }
+    }
+    private static String sigHash(android.content.pm.Signature s) throws Exception {
+        StringBuilder hx = new StringBuilder(); for (byte b : java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray())) hx.append(String.format("%02x", b));
+        return hx.toString();
+    }
+
+    /** Opens the Android installer for the downloaded (and sha256-checked) APK. When "install from this source" is off, opens that one setting and says so. */
+    @JavascriptInterface
+    public void installUpdate() {
+        activity.runOnUiThread(() -> {
+            try {
+                File f = updateFile();
+                if (!f.isFile()) { upd("{\"state\":\"error\",\"code\":\"missing\"}"); return; }
+                if (android.os.Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
+                    upd("{\"state\":\"need_perm\"}");
+                    activity.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
+                    return;
+                }
+                Uri u = androidx.core.content.FileProvider.getUriForFile(activity, "com.sanasoftware.zamangames.fileprovider", f);
+                Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(i);
+                upd("{\"state\":\"installing\"}");
+            } catch (Exception e) { ZgLog.w("update", "install failed", e); upd("{\"state\":\"error\",\"code\":\"install\"}"); }
+        });
+    }
+
+    // ---- own player (LibretroDroid, cores inside the APK) ----
+    /** System id -> core file name inside the APK (lib<core>_libretro_android.so). Keep in sync with jniLibs. */
+    static final java.util.Map<String, String> BUILTIN = new java.util.HashMap<>();
+    static {
+        BUILTIN.put("nes", "fceumm"); BUILTIN.put("snes", "snes9x"); BUILTIN.put("gba", "mgba"); BUILTIN.put("psx", "pcsx_rearmed");
+        BUILTIN.put("gb", "gambatte"); BUILTIN.put("gbc", "gambatte"); BUILTIN.put("genesis", "genesis_plus_gx"); BUILTIN.put("mastersystem", "genesis_plus_gx");
+        BUILTIN.put("atari", "stella"); BUILTIN.put("psp", "ppsspp"); BUILTIN.put("n64", "mupen64plus_next_gles3"); BUILTIN.put("nds", "melonds"); BUILTIN.put("dc", "flycast");
+    }
+
+    /** Comma list of systems our own player can run, so the UI can route them without RetroArch. */
+    /** Installs one core by name from cores.json (fixed release). Emits "core" events: start, progress, done, error (code = network | not_published | core_bad | core_play). */
+    @JavascriptInterface
+    public boolean installCore(final String name) {
+        if (name == null || !name.matches("[a-z0-9_]{2,40}")) return false;
+        netPool.execute(() -> {
+            try {
+                if (BuildConfigPlay.on()) { emit("core", coreEv(name, "error", 0, 0, "core_play")); return; }
+                emit("core", coreEv(name, "start", 0, 0, null));
+                String json = CoreStore.fetchRemote();
+                if (json == null) { emit("core", coreEv(name, "error", 0, 0, "network")); return; }
+                CoreStore.Entry en = null;
+                for (CoreStore.Entry x : CoreStore.parse(json)) if (x.name.equals(name)) en = x;
+                if (en == null) { emit("core", coreEv(name, "error", 0, 0, "not_published")); return; }
+                final long[] last = {0};
+                String r = CoreStore.install(activity.getApplicationContext(), en, (d, t) -> { long now = System.currentTimeMillis(); if (now - last[0] > 300) { last[0] = now; emit("core", coreEv(name, "progress", d, t, null)); } });
+                if (r.equals("ok") || r.equals("same")) emit("core", coreEv(name, "done", en.size, en.size, null));
+                else emit("core", coreEv(name, "error", 0, 0, CoreStore.errorCode(r)));
+            } catch (Exception e) { emit("core", coreEv(name, "error", 0, 0, "network")); }
+        });
+        return true;
+    }
+
+    private static String coreEv(String name, String state, long done, long total, String code) {
+        try { JSONObject o = new JSONObject().put("name", name).put("state", state).put("done", done).put("total", total); if (code != null) o.put("code", code); return o.toString(); } catch (Exception e) { return "{}"; }
+    }
+
+    @JavascriptInterface
+    public String builtinSystems() { java.util.Set<String> k = new java.util.HashSet<>(BUILTIN.keySet()); k.addAll(CoreStore.extraSystems(activity).keySet()); return new JSONArray(k).toString(); }
+
+    @JavascriptInterface
+    public String playBuiltin(String path, String system, String name) {
+        try {
+            String core = BUILTIN.get(system);
+            if (core == null) core = CoreStore.extraSystems(activity).get(system);
+            if (core == null) return "{\"ok\":false,\"error\":\"no_builtin_core\"}";
+            String tree = hasAllFiles() && prefs().getBoolean("auto", false) ? DIRECT : prefs().getString(PREF_TREE, null);
+            if (tree == null) return "{\"ok\":false,\"error\":\"no_folder\"}";
+            if (path == null || PlayerActivityPaths.docId(path) == null) return "{\"ok\":false,\"error\":\"unmappable_path\"}";
+            ZgLog.w("play", "system=" + system + " core=" + core + " path=" + path);
+            Intent i = new Intent(activity, PlayerActivity.class);
+            i.putExtra("tree", tree).putExtra("path", path).putExtra("core", core).putExtra("sys", system).putExtra("name", name == null ? "" : name);
+            rememberRecent(path, system, name);
+            activity.startActivity(i);
+            return "{\"ok\":true}";
+        } catch (Exception e) { return fail("player_failed", e); }
+    }
+
+    // ---- recent games, saved moments, covers (m20) ----
+    private static final int MAX_RECENT = 12;
+
+    private void rememberRecent(String path, String system, String name) {
+        try {
+            JSONArray old = new JSONArray(prefs().getString("recent", "[]"));
+            JSONArray out = new JSONArray();
+            out.put(new JSONObject().put("path", path).put("system", system).put("name", name == null ? "" : name).put("ts", System.currentTimeMillis()));
+            for (int i = 0; i < old.length() && out.length() < MAX_RECENT; i++) if (!path.equals(old.getJSONObject(i).optString("path"))) out.put(old.getJSONObject(i));
+            prefs().edit().putString("recent", out.toString()).apply();
+        } catch (Exception e) { /* recents are a nicety */ }
+    }
+
+    @JavascriptInterface
+    public String getRecent() { return prefs().getString("recent", "[]"); }
+
+    @JavascriptInterface
+    public boolean hasState(String path) {
+        if (path == null) return false;
+        return new File(new File(new File(activity.getFilesDir(), "states"), Covers.key(path)), "auto.state").exists();
+    }
+
+    /** Deletes one game: its file (and the .bin files a .cue lists), its saved moments, cover, per-game settings and recent entry. Then rescans. */
+    @JavascriptInterface
+    public String deleteGame(String path) {
+        try {
+            if (path == null || PlayerActivityPaths.docId(path) == null) return "{\"ok\":false,\"error\":\"unmappable_path\"}";
+            boolean direct = hasAllFiles() && prefs().getBoolean("auto", false);
+            String tree = direct ? DIRECT : prefs().getString(PREF_TREE, null);
+            if (tree == null) return "{\"ok\":false,\"error\":\"no_folder\"}";
+            java.util.List<String> targets = new java.util.ArrayList<>();
+            targets.add(path);
+            if (path.toLowerCase().endsWith(".cue") && direct) {
+                File cue = new File(path);
+                File parent = cue.getParentFile();
+                if (cue.isFile() && parent != null) {
+                    for (String line : new String(java.nio.file.Files.readAllBytes(cue.toPath()), StandardCharsets.ISO_8859_1).split("\\r?\\n")) {
+                        java.util.regex.Matcher m = java.util.regex.Pattern.compile("FILE\\s+\"([^\"]+)\"", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(line);
+                        if (m.find()) {
+                            String ref = m.group(1).replace('\\', '/');
+                            if (!ref.contains("..") && !ref.startsWith("/")) targets.add(new File(parent, ref).getAbsolutePath());
+                        }
+                    }
+                }
+            }
+            boolean mainGone = false;
+            for (String t : targets) {
+                boolean ok;
+                if (direct) { File f = new File(t); ok = !f.exists() || f.delete(); }
+                else {
+                    String id = PlayerActivityPaths.docId(t);
+                    try { ok = id != null && DocumentsContract.deleteDocument(activity.getContentResolver(), DocumentsContract.buildDocumentUriUsingTree(Uri.parse(tree), id)); }
+                    catch (Exception e) { ok = false; }
+                }
+                if (t.equals(path)) mainGone = ok;
+            }
+            if (!mainGone) return "{\"ok\":false,\"error\":\"delete_failed\"}";
+            String key = Covers.key(path);
+            deleteTree(new File(new File(activity.getFilesDir(), "states"), key));
+            new File(new File(activity.getFilesDir(), "covers"), key + ".jpg").delete();
+            JSONArray old = new JSONArray(prefs().getString("recent", "[]"));
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < old.length(); i++) if (!path.equals(old.getJSONObject(i).optString("path"))) out.put(old.getJSONObject(i));
+            prefs().edit().putString("recent", out.toString()).remove("gmode_" + key).remove("gq_" + key).apply();
+            ZgLog.w("delete", "deleted " + path);
+            if (direct) scanDirectAsync(); else scanAsync(Uri.parse(tree));
+            return "{\"ok\":true}";
+        } catch (Exception e) { return fail("delete_failed", e); }
+    }
+
+    /** Moves one game (and the .bin files its .cue lists) to another console's folder. Needs all-files access. Keeps its title, drops the old cover so the right one is fetched. */
+    @JavascriptInterface
+    public String moveGame(String path, String system) {
+        try {
+            String dir = Downloads.DIR.get(system);
+            if (path == null || dir == null) return "{\"ok\":false,\"error\":\"bad_system\"}";
+            if (!hasAllFiles()) return "{\"ok\":false,\"error\":\"no_access\"}";
+            File src = new File(path);
+            File root = new File(android.os.Environment.getExternalStorageDirectory(), "ZamanGames");
+            File td = new File(root, dir); td.mkdirs();
+            if (!src.isFile()) return "{\"ok\":false,\"error\":\"missing\"}";
+            if (td.equals(src.getParentFile())) return "{\"ok\":true,\"same\":true}";
+            File parent = src.getParentFile();
+            if (src.getName().toLowerCase().endsWith(".cue") && parent != null) {
+                for (String line : new String(java.nio.file.Files.readAllBytes(src.toPath()), StandardCharsets.ISO_8859_1).split("\\r?\\n")) {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("FILE\\s+\"([^\"]+)\"", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(line);
+                    if (m.find()) { String ref = m.group(1).replace('\\', '/'); if (!ref.contains("/") && !ref.contains("..")) { File b = new File(parent, ref); if (b.isFile() && !new File(td, ref).exists()) b.renameTo(new File(td, ref)); } }
+                }
+            }
+            File dest = Downloads.uniqueFile(td, src.getName());
+            boolean ok = src.renameTo(dest);
+            if (!ok) { java.nio.file.Files.copy(src.toPath(), dest.toPath()); ok = src.delete(); }
+            if (!ok) return "{\"ok\":false,\"error\":\"move_failed\"}";
+            String title = Covers.savedTitle(activity, path);
+            if (!title.isEmpty()) Covers.saveTitle(activity, dest.getAbsolutePath(), title);
+            String key = Covers.key(path);
+            new File(new File(activity.getFilesDir(), "covers"), key + ".jpg").delete();
+            new File(new File(activity.getFilesDir(), "covers"), key + ".name").delete();
+            ZgLog.w("move", "moved game to " + system);
+            scanDirectAsync();
+            return "{\"ok\":true}";
+        } catch (Exception e) { return fail("move_failed", e); }
+    }
+
+    private static void deleteTree(File f) {
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) deleteTree(k);
+        f.delete();
+    }
+
+    @JavascriptInterface
+    public String getCover(String path) { return path == null ? "" : Covers.get(activity, path); }
+
+    private volatile boolean fetchingCovers = false;
+    private volatile String pendingCovers = null;
+
+    /** gamesJson: [{"path":..,"system":..}]. Downloads missing covers one by one and emits "covers" after each new one. */
+    @JavascriptInterface
+    public String getTitle(String path) { return path == null ? "" : Covers.savedTitle(activity, path); }
+
+    @JavascriptInterface
+    public void clearCoverMisses() { Covers.clearMisses(activity); }
+
+    @JavascriptInterface
+    public void fetchCovers(final String gamesJson) {
+        if (fetchingCovers) { pendingCovers = gamesJson; return; }
+        fetchingCovers = true;
+        new Thread(() -> {
+            try {
+                JSONArray a = new JSONArray(gamesJson);
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject g = a.getJSONObject(i);
+                    if (Covers.fetch(activity, g.getString("path"), g.getString("system"))) emit("covers", "{}");
+                }
+            } catch (Exception e) { ZgLog.w("covers", "fetch failed", e); }
+            fetchingCovers = false;
+            String again = pendingCovers; pendingCovers = null;
+            if (again != null) fetchCovers(again);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public String getLog() {
+        return "Zaman Games 0.9+ | Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ") | "
+            + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " | abi " + android.os.Build.SUPPORTED_ABIS[0] + "\n" + ZgLog.read(activity);
+    }
+
+    /** On-screen pad skin: "modern" (default), "classic", "minimal". Haptics on/off. */
+    @JavascriptInterface
+    public String getSkin() { return prefs().getString("padskin", "modern"); }
+
+    @JavascriptInterface
+    public void setSkin(String v) { if ("modern".equals(v) || "classic".equals(v) || "minimal".equals(v)) prefs().edit().putString("padskin", v).apply(); }
+
+    @JavascriptInterface
+    public boolean getHaptics() { return prefs().getBoolean("padHaptics", true); }
+
+    @JavascriptInterface
+    public void setHaptics(boolean on) { prefs().edit().putBoolean("padHaptics", on).apply(); }
+
+    /** Graphics level: "low", "balanced" (default) or "high". */
+    @JavascriptInterface
+    public String getQuality() { return prefs().getString("quality", autoQuality(activity)); }
+    /** Default graphics level picked from the phone: lots of RAM and cores = HD, little RAM = SD, otherwise balanced. Used until the user chooses. */
+    public static String autoQuality(android.content.Context c) {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(android.content.Context.ACTIVITY_SERVICE);
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo(); am.getMemoryInfo(mi);
+            double gb = mi.totalMem / 1073741824.0; int cores = Runtime.getRuntime().availableProcessors();
+            if (am.isLowRamDevice() || gb < 3.2) return "low";
+            if (gb >= 7.0 && cores >= 8) return "high";
+        } catch (Throwable t) { }
+        return "balanced";
+    }
+
+    @JavascriptInterface
+    public void setQuality(String q) { if ("low".equals(q) || "balanced".equals(q) || "high".equals(q)) prefs().edit().putString("quality", q).apply(); }
+
+    /** FPS counter setting: "off", or the corner "tl" "tr" "bl" "br". */
+    @JavascriptInterface
+    public String notifState() {
+        try { return ((android.app.NotificationManager) activity.getSystemService(android.content.Context.NOTIFICATION_SERVICE)).areNotificationsEnabled() ? "on" : "off"; } catch (Exception e) { return "on"; }
+    }
+
+    /** Asks for the notification permission (Android 13+); if the system will not ask again, opens the app's notification settings instead. */
+    @JavascriptInterface
+    public boolean askNotif() {
+        activity.runOnUiThread(() -> {
+            try {
+                android.content.SharedPreferences sp = activity.getSharedPreferences("zg_upd", android.content.Context.MODE_PRIVATE);
+                boolean can = android.os.Build.VERSION.SDK_INT >= 33 && (!sp.getBoolean("asked", false) || activity.shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS"));
+                if (can) { sp.edit().putBoolean("asked", true).apply(); activity.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 4102); return; }
+                android.content.Intent i = new android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.getPackageName());
+                activity.startActivity(i);
+            } catch (Exception e) { ZgLog.w("update", "askNotif failed: " + e.getClass().getSimpleName()); }
+        });
+        return true;
+    }
+
+    @JavascriptInterface
+    public boolean openControls() {
+        try { activity.startActivity(new android.content.Intent().setClassName(activity, "com.sanasoftware.zamangames.ControlsActivity")); return true; } catch (Exception e) { ZgLog.w("ctl", "open failed: " + e.getClass().getSimpleName()); return false; }
+    }
+
+    @JavascriptInterface
+    public String getVersion() { try { return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName; } catch (Exception e) { return ""; } }
+
+    @JavascriptInterface
+    public String getFps() { return prefs().getBoolean("showFps", false) ? prefs().getString("fpsCorner", "tr") : "off"; }
+
+    @JavascriptInterface
+    public void setFps(String v) {
+        if ("off".equals(v)) prefs().edit().putBoolean("showFps", false).apply();
+        else if ("tl".equals(v) || "tr".equals(v) || "bl".equals(v) || "br".equals(v)) prefs().edit().putBoolean("showFps", true).putString("fpsCorner", v).apply();
+    }
+
+    @JavascriptInterface
+    public String getShape() { String v = prefs().getString("pictureShape", "fill"); return "fill".equals(v) ? "full" : v; }   // same pref the player reads (the old "shape" key was never read by the player)
+
+    @JavascriptInterface
+    public void setShape(String s) {
+        if ("full".equals(s) || "orig".equals(s) || "43".equals(s)) prefs().edit().putString("pictureShape", "full".equals(s) ? "fill" : s).apply();
+    }
+
+    @JavascriptInterface public String getOrient() { return prefs().getString("orient", "auto"); }
+    @JavascriptInterface public void setOrient(String v) { if ("auto".equals(v) || "land".equals(v) || "port".equals(v)) prefs().edit().putString("orient", v).apply(); }
+    /** Default image filter for every game: "auto", "off" or "sharp" (a game can override it in its own menu). */
+    @JavascriptInterface public String getFilter() { return prefs().getString("filter", "auto"); }
+    @JavascriptInterface public void setFilter(String v) { if ("auto".equals(v) || "off".equals(v) || "sharp".equals(v)) prefs().edit().putString("filter", v).apply(); }
+    @JavascriptInterface public boolean getBattDefault() { return prefs().getBoolean("battDefault", false); }
+    @JavascriptInterface public void setBattDefault(boolean on) { prefs().edit().putBoolean("battDefault", on).apply(); }
+    @JavascriptInterface public boolean getAutoResume() { return prefs().getBoolean("autoresume", true); }
+    @JavascriptInterface public void setAutoResume(boolean on) { prefs().edit().putBoolean("autoresume", on).apply(); }
+
+    // ---- launch ----
+    /** intentJson = {component:"pkg/Activity", extras:{ROM:..,LIBRETRO:..}} built by core/intent.js. */
+    @JavascriptInterface
+    public String launch(String intentJson) {
+        try {
+            JSONObject j = new JSONObject(intentJson);
+            String comp = j.getString("component");
+            ComponentName cn = ComponentName.unflattenFromString(comp);
+            if (cn == null) return "{\"ok\":false,\"error\":\"bad_component\"}";
+            boolean known = false;
+            for (String p : RA_PACKAGES) if (p.equals(cn.getPackageName())) known = true;
+            if (!known) return "{\"ok\":false,\"error\":\"unknown_package\"}";
+            Intent i = new Intent(Intent.ACTION_MAIN);
+            i.setComponent(cn);
+            JSONObject ex = j.getJSONObject("extras");
+            java.util.Iterator<String> it = ex.keys();
+            while (it.hasNext()) {
+                String k = it.next(), v = ex.getString(k);
+                // Newer RetroArch builds refuse cores given as /data/data/<pkg>/..., only /data/user/0/<pkg>/... is accepted
+                // (libretro/RetroArch issue 20131). Both name the same folder, so the longer form works everywhere.
+                if ("LIBRETRO".equals(k) && v.startsWith("/data/data/")) v = "/data/user/0/" + v.substring("/data/data/".length());
+                i.putExtra(k, v);
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            activity.startActivity(i);
+            return "{\"ok\":true}";
+        } catch (ActivityNotFoundException e) {
+            return fail("not_found", e);
+        } catch (SecurityException e) {
+            return fail("denied", e);
+        } catch (Exception e) {
+            return fail("launch_failed", e);
+        }
+    }
+
+    /** Opens RetroArch itself (so the user can download a core). Only our known RetroArch packages. */
+    @JavascriptInterface
+    public boolean openApp(String pkg) {
+        try {
+            boolean known = false;
+            for (String p : RA_PACKAGES) if (p.equals(pkg)) known = true;
+            if (!known) return false;
+            Intent i = activity.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i == null) return false;
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(i);
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    // ---- Arabic voice search (feature module www/features): the system's RecognizerIntent does the mic work,
+    // so our manifest needs no RECORD_AUDIO. The result goes back to the page as a "voice" event. ----
+    static final int REQ_VOICE = 4103;
+
+    /** True when the device has any speech recognizer activity. The page hides the mic button otherwise. */
+    @JavascriptInterface
+    public boolean voiceSearchAvailable() {
+        try {
+            return !activity.getPackageManager().queryIntentActivities(new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0).isEmpty();
+        } catch (Exception e) { return false; }
+    }
+
+    /** Opens the system recognizer dialog listening for Egyptian Arabic. False (and a voice event) when there is none. */
+    @JavascriptInterface
+    public boolean startVoiceSearch() {
+        try {
+            Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "ar-EG");
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "قول اسم اللعبة");
+            activity.startActivityForResult(i, REQ_VOICE);
+            return true;
+        } catch (Exception e) { emit("voice", "{\"ok\":false,\"error\":\"no_recognizer\"}"); return false; }
+    }
+
+    /** MainActivity forwards REQ_VOICE results here. */
+    void onVoiceResult(int res, Intent data) {
+        if (res != Activity.RESULT_OK || data == null) { emit("voice", "{\"ok\":false,\"error\":\"cancelled\"}"); return; }
+        java.util.ArrayList<String> r = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+        String t = (r == null || r.isEmpty()) ? "" : r.get(0).trim();
+        if (t.isEmpty()) emit("voice", "{\"ok\":false,\"error\":\"no_match\"}");
+        else emit("voice", "{\"ok\":true,\"text\":" + JSONObject.quote(t) + "}");
+    }
+
+    /** Error JSON with a short technical detail, shown in the in-app diagnostics log. */
+    private String fail(String code, Exception e) {
+        String d = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
+        if (d.length() > 300) d = d.substring(0, 300);
+        android.util.Log.w("ZamanGames", code + " " + d);
+        try { return new JSONObject().put("ok", false).put("error", code).put("detail", d).toString(); }
+        catch (JSONException x) { return "{\"ok\":false,\"error\":\"" + code + "\"}"; }
+    }
+
+
+    // ---- library: in-app downloader, catalog, Downloads watcher (m24). The app ships no links; every URL is the user's. ----
+    private Downloads downloads;
+    private final java.util.concurrent.ExecutorService dlPool = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService netPool = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private Downloads dl() {
+        if (downloads == null) downloads = new Downloads(new File(android.os.Environment.getExternalStorageDirectory(), "ZamanGames"), (n, j) -> emit(n, j));
+        return downloads;
+    }
+
+    /** Starts (or resumes) a download. system may be "" (decided by the file extension). Returns {"ok":true,"id":..}. */
+    @JavascriptInterface
+    public String startDownload(String url, String system, String name) {
+        if (!Downloads.isHttp(url)) return "{\"ok\":false,\"error\":\"bad_link\"}";
+        if (!hasAllFiles()) return "{\"ok\":false,\"error\":\"no_access\"}";
+        String id = "d" + System.currentTimeMillis() % 100000000L + (int) (Math.random() * 100);
+        ensureFolders();
+        dl().start(id, url, system == null ? "" : system, name == null ? "" : name);
+        return "{\"ok\":true,\"id\":\"" + id + "\"}";
+    }
+
+    @JavascriptInterface
+    public void cancelDownload(String id) { if (downloads != null) downloads.cancel(id); }
+
+    /** System id from a file name, or "" when the extension does not decide it. */
+    @JavascriptInterface
+    public String systemForName(String name) { return Downloads.systemForName(name); }
+
+    /** Optional catalog the user can edit by hand: ZamanGames/catalog.json. */
+    @JavascriptInterface
+    public String readLocalCatalog() {
+        try {
+            File f = new File(android.os.Environment.getExternalStorageDirectory(), "ZamanGames/catalog.json");
+            if (!f.isFile() || f.length() > 2000000) return "";
+            return new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+        } catch (Exception e) { return ""; }
+    }
+
+    private File catalogCache() { return new File(activity.getFilesDir(), "catalog-cache.json"); }
+
+    @JavascriptInterface
+    public String getCatalogCache() {
+        try { File f = catalogCache(); return f.isFile() ? new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : ""; } catch (Exception e) { return ""; }
+    }
+
+    /** Fetches the catalog JSON from the address the user typed, checks it parses, caches it. Emits "catalog". */
+    @JavascriptInterface
+    public void fetchCatalog(final String url) {
+        netPool.execute(() -> {
+            try {
+                if (!Downloads.isHttp(url)) { emit("catalog", "{\"ok\":false,\"error\":\"bad_link\"}"); return; }
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(Downloads.secure(url)).openConnection();
+                c.setConnectTimeout(12000); c.setReadTimeout(15000);
+                c.setRequestProperty("Accept-Encoding", "identity");
+                if (c.getResponseCode() != 200) { emit("catalog", "{\"ok\":false,\"error\":\"http_" + c.getResponseCode() + "\"}"); return; }
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream in = c.getInputStream()) {
+                    byte[] b = new byte[8192]; int n;
+                    while ((n = in.read(b)) > 0) { bo.write(b, 0, n); if (bo.size() > 2000000) { emit("catalog", "{\"ok\":false,\"error\":\"too_big\"}"); return; } }
+                }
+                String text = bo.toString("UTF-8");
+                new JSONObject(text);
+                java.nio.file.Files.write(catalogCache().toPath(), text.getBytes(StandardCharsets.UTF_8));
+                emit("catalog", "{\"ok\":true,\"json\":" + JSONObject.quote(text) + "}");
+            } catch (JSONException e) { emit("catalog", "{\"ok\":false,\"error\":\"bad_json\"}"); }
+            catch (Exception e) { ZgLog.w("catalog", "fetch failed", e); emit("catalog", "{\"ok\":false,\"error\":\"network\"}"); }
+        });
+    }
+
+    /** Game files sitting in the Download folder whose extension says which console they are. Needs all-files access. */
+    @JavascriptInterface
+    public String scanDownloads() {
+        JSONArray out = new JSONArray();
+        try {
+            if (!hasAllFiles()) return "[]";
+            File[] list = new File(android.os.Environment.getExternalStorageDirectory(), "Download").listFiles();
+            if (list != null) for (File f : list) {
+                if (!f.isFile() || f.getName().endsWith(".part") || f.getName().endsWith(".crdownload")) continue;
+                if (System.currentTimeMillis() - f.lastModified() < 4000) continue;   // still being written
+                String sys = Downloads.systemForName(f.getName());
+                if (sys.isEmpty() && f.getName().toLowerCase().endsWith(".zip") && f.length() < 536870912L) sys = Downloads.systemForZip(f);
+                if (sys.isEmpty() && !Downloads.isSharedDiscExt(f.getName())) continue;   // disc images: the page decides the system
+                if (out.length() >= 50) continue;
+                String sniff = sys.isEmpty() && f.length() > 64 ? Downloads.sniffSystem(f) : "";
+                out.put(new JSONObject().put("name", f.getName()).put("path", f.getAbsolutePath()).put("system", sys).put("sniff", sniff).put("size", f.length()));
+            }
+        } catch (Exception e) { ZgLog.w("downloads", "scan failed", e); }
+        return out.toString();
+    }
+
+    /** Moves the chosen files (from scanDownloads) into ZamanGames/<System>. Only paths inside Download are touched. */
+    @JavascriptInterface
+    public String moveDownloads(String json) {
+        int moved = 0;
+        try {
+            File dlDir = new File(android.os.Environment.getExternalStorageDirectory(), "Download");
+            File root = new File(android.os.Environment.getExternalStorageDirectory(), "ZamanGames");
+            if (!hasAllFiles()) return "{\"ok\":false,\"error\":\"no_access\"}";
+            JSONArray a = new JSONArray(json);
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                File src = new File(o.getString("path"));
+                String dir = Downloads.DIR.get(o.getString("system"));
+                if (dir == null || !src.isFile() || !dlDir.equals(src.getParentFile())) continue;
+                File td = new File(root, dir); td.mkdirs();
+                if (src.getName().toLowerCase().endsWith(".zip")) {
+                    File rom = Downloads.extractRom(src, td, o.getString("system"));
+                    if (rom != null) { src.delete(); moved++; }
+                    continue;
+                }
+                if (src.getName().toLowerCase().endsWith(".cue")) {   // the .bin files the .cue lists travel with it
+                    for (String line : new String(java.nio.file.Files.readAllBytes(src.toPath()), StandardCharsets.ISO_8859_1).split("\\r?\\n")) {
+                        java.util.regex.Matcher m = java.util.regex.Pattern.compile("FILE\\s+\"([^\"]+)\"", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(line);
+                        if (m.find()) { String ref = m.group(1).replace('\\', '/'); if (!ref.contains("/") && !ref.contains("..")) { File b = new File(dlDir, ref); if (b.isFile()) b.renameTo(new File(td, ref)); } }
+                    }
+                }
+                File dest = Downloads.uniqueFile(td, src.getName());
+                boolean mv = src.renameTo(dest);
+                if (!mv) { java.nio.file.Files.copy(src.toPath(), dest.toPath()); mv = src.delete(); }
+                if (mv) { moved++; String title = o.optString("title", ""); if (!title.isEmpty()) Covers.saveTitle(activity, dest.getAbsolutePath(), title); }
+            }
+        } catch (Exception e) { return fail("move_failed", e); }
+        return "{\"ok\":true,\"moved\":" + moved + "}";
+    }
+
+
+    /** The user's game links (id -> url) live in two places: app storage and ZamanGames/.zg-links.json, which survives an uninstall. */
+    private File linksLocal() { return new File(activity.getFilesDir(), "links.json"); }
+    private File linksShared() { return new File(android.os.Environment.getExternalStorageDirectory(), "ZamanGames/.zg-links.json"); }
+
+    @JavascriptInterface
+    public boolean saveLinks(String json) {
+        try {
+            if (json == null || json.length() > 1000000) return false;
+            new JSONObject(json);
+            byte[] b = json.getBytes(StandardCharsets.UTF_8);
+            java.nio.file.Files.write(linksLocal().toPath(), b);
+            if (hasAllFiles()) { File f = linksShared(); f.getParentFile().mkdirs(); java.nio.file.Files.write(f.toPath(), b); }
+            if (gsync != null) gsync.syncNow();
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    /** Returns the saved links JSON ("{}" when none). The shared copy wins when it is newer (after a reinstall). */
+    @JavascriptInterface
+    public String loadLinks() {
+        try {
+            File l = linksLocal(), s = hasAllFiles() ? linksShared() : null;
+            File pick = (s != null && s.isFile() && (!l.isFile() || s.lastModified() > l.lastModified())) ? s : (l.isFile() ? l : null);
+            if (pick == null || pick.length() > 1000000) return "{}";
+            String t = new String(java.nio.file.Files.readAllBytes(pick.toPath()), StandardCharsets.UTF_8);
+            new JSONObject(t);
+            return t;
+        } catch (Exception e) { return "{}"; }
+    }
+
+    // ---- optional Google sync (m30) ----
+    private GoogleSync gsync;
+    GoogleSync gs() {
+        if (gsync == null) gsync = new GoogleSync(activity, prefs(), (n, j) -> emit(n, j), () -> loadLinks(), j -> saveLinks(j));
+        return gsync;
+    }
+    @JavascriptInterface public String googleStatus() { return gs().status(); }
+    @JavascriptInterface public boolean googleSignIn() { return gs().startSignIn(); }
+    void onGoogleRedirect(android.net.Uri u) { gs().onRedirect(u); }
+    @JavascriptInterface public void googleSignOut() { gs().signOut(); }
+    @JavascriptInterface public void googleSync() { gs().syncNow(); }
+    void onGoogleResult(int res, Intent data) { gs().onActivityResult(res, data); }
+
+    /** Writes ZamanGames/catalog.json for the user to fill in (only if it does not exist yet). Returns the path or "". */
+    @JavascriptInterface
+    public String writeCatalogTemplate(String json) {
+        try {
+            if (!hasAllFiles() || json == null || json.length() > 500000) return "";
+            new JSONObject(json);
+            ensureFolders();
+            File f = new File(android.os.Environment.getExternalStorageDirectory(), "ZamanGames/catalog.json");
+            if (!f.exists()) java.nio.file.Files.write(f.toPath(), json.getBytes(StandardCharsets.UTF_8));
+            return f.getAbsolutePath();
+        } catch (Exception e) { return ""; }
+    }
+
+    private void emit(String name, String json) {
+        final String js = "window.onZamanEvent&&window.onZamanEvent(" + JSONObject.quote(name) + "," + json + ")";
+        activity.runOnUiThread(() -> web.evaluateJavascript(js, null));
+    }
+}

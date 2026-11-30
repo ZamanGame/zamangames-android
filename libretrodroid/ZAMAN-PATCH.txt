@@ -1,0 +1,6 @@
+LibretroDroid 0.14.0, GPL-3.0, (c) Filippo Scognamiglio. Source: https://github.com/Swordfish90/LibretroDroid
+Changes by Zaman Games:
+1. cpp/videolayout.h, cpp/videolayout.cpp: new V_ALIGN_STRETCH (3). The picture fills the whole viewport and ignores the core aspect ratio.
+2. java/.../GLRetroViewData.kt: ViewportAlignment.STRETCH(3).
+3. build.gradle rewritten for this project (arm64-v8a only, no publishing).
+Removed: oboe apps/docs/samples/tests, library tests.
