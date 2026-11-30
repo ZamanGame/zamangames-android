@@ -1,4 +1,4 @@
-# ألعاب زمان - Zaman Games for Android (alpha, 0.47.1-alpha)
+# ألعاب زمان - Zaman Games for Android (alpha, 0.47.2-alpha)
 
 Native Android app (package `com.sanasoftware.zamangames`) with its own launcher and built-in libretro cores (via a patched LibretroDroid). It plays NES, SNES, GBA, GB/GBC, Mega Drive/Master System, PS1, N64, PSP, DS, Dreamcast and Atari 2600 with the cores listed in `LICENSE-NOTICE.md`. The UI is a local WebView in Egyptian Arabic.
 

@@ -141,6 +141,7 @@ final class Covers {
                 return java.util.Arrays.asList(new String(java.nio.file.Files.readAllBytes(cache.toPath()), java.nio.charset.StandardCharsets.UTF_8).split("\n"));
             }
         } catch (Exception ignored) { }
+        if (System.currentTimeMillis() < apiBlockedUntil) return null;
         String root = http("https://api.github.com/repos/libretro-thumbnails/" + repo + "/git/trees/master");
         if (root == null) return null;
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"path\":\"" + folder + "\"[^}]*?\"sha\":\"([0-9a-f]+)\"").matcher(root);
@@ -155,6 +156,8 @@ final class Covers {
     }
 
     static boolean netFailed;
+    /** After GitHub's anonymous API limit (403/429) stop calling the API for 15 minutes; covers still try the direct file names. */
+    static volatile long apiBlockedUntil;
 
     private static byte[] download(String url) { return download(url, false); }
     private static byte[] download(String url, boolean api) {
@@ -164,7 +167,7 @@ final class Covers {
             h.setRequestProperty("User-Agent", "ZamanGames");
             if (api) h.setRequestProperty("Accept", "application/vnd.github+json");
             int code = h.getResponseCode();
-            if (code != 200) { h.disconnect(); if (code >= 500 || code == 403 || code == 429) netFailed = true; return null; }
+            if (code != 200) { h.disconnect(); if (code >= 500 || code == 403 || code == 429) netFailed = true; if (api && (code == 403 || code == 429)) apiBlockedUntil = System.currentTimeMillis() + 900000L; return null; }
             InputStream in = h.getInputStream();
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             byte[] b = new byte[8192]; int n; int total = 0;

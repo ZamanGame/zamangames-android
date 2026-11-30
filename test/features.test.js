@@ -1,10 +1,9 @@
 'use strict';
-// Tests for the feature modules under www/features: Arabic search (typed + voice result), memories diary,
+// Tests for the feature modules under www/features: Arabic search (typed + voice result),
 // controls tutorial state, and a UI smoke run of the real app.js with the feature files loaded.
 const test = require('node:test'), assert = require('node:assert'), vm = require('node:vm'), fs = require('node:fs'), path = require('node:path');
 const W = path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'www');
 const search = require(path.join(W, 'features', 'search.js'));
-const memories = require(path.join(W, 'features', 'memories.js'));
 const tutorial = require(path.join(W, 'features', 'tutorial.js'));
 
 function memStore() { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: (k) => { delete m[k]; }, _m: m }; }
@@ -34,35 +33,6 @@ test('search: phonetic fallback finds latin names from Arabic speech, only when 
   assert.deepStrictEqual(search.filter(mixed, 'ماريو').map((x) => x.name), ['ماريو كارت']);
 });
 
-// ---- memories.js ----
-test('memories: plays are recorded with time and counted; newest first', () => {
-  const M = memories.withStore(memStore());
-  M.recordPlay(g('Sonic', 'genesis'), '2026-11-28T10:00:00.000Z');
-  M.recordPlay(g('Mario', 'nes'), '2026-11-28T11:00:00.000Z');
-  M.recordPlay(g('Sonic', 'genesis'), '2026-11-28T12:00:00.000Z');
-  const l = M.list();
-  assert.strictEqual(l.length, 2);
-  assert.strictEqual(l[0].name, 'Sonic');
-  assert.strictEqual(l[0].plays.length, 2);
-  assert.strictEqual(l[1].name, 'Mario');
-  assert.strictEqual(M.get(g('Sonic', 'genesis')).plays.length, 2);
-});
-test('memories: one note line per game, trimmed; no note without a play', () => {
-  const M = memories.withStore(memStore());
-  assert.strictEqual(M.setNote(g('Ghost', 'nes'), 'x'), false);
-  M.recordPlay(g('Sonic', 'genesis'), '2026-11-28T10:00:00.000Z');
-  assert.strictEqual(M.setNote(g('Sonic', 'genesis'), '  وصلت للمرحلة 4  '), true);
-  assert.strictEqual(M.get(g('Sonic', 'genesis')).note, '  وصلت للمرحلة 4  '.slice(0, 500));
-  assert.strictEqual(M.setNote(g('Sonic', 'genesis'), 'y'.repeat(600)), true);
-  assert.strictEqual(M.get(g('Sonic', 'genesis')).note.length, 500);
-});
-test('memories: corrupt storage never crashes; caps keep the diary bounded', () => {
-  const bad = memStore(); bad.setItem(memories.KEY, '{not json');
-  assert.deepStrictEqual(memories.withStore(bad).list(), []);
-  const M = memories.withStore(memStore());
-  for (let i = 0; i < memories.MAX_GAMES + 10; i++) M.recordPlay(g('Game' + i, 'nes'), '2026-11-01T00:00:' + String(i % 60).padStart(2, '0') + '.000Z');
-  assert.ok(M.list().length <= memories.MAX_GAMES);
-});
 
 // ---- tutorial.js ----
 test('tutorial: three short Arabic steps; seen flag persists per store', () => {
@@ -112,7 +82,7 @@ function runUI(opts) {
   const win = { document: doc, ZamanAndroid: bridge, setTimeout: () => 0, clearTimeout() { }, localStorage: memStore() };
   win.window = win; vm.createContext(win);
   require('child_process').execFileSync('node', [path.join(__dirname, '..', 'scripts', 'sync-core.js'), path.join(__dirname, '..', 'shared')]);
-  for (const f of ['core/intent.js', 'core/capability.js', 'systems.js', 'logic.js', 'features/search.js', 'features/memories.js', 'features/tutorial.js', 'features/search-ui.js', 'features/memories-ui.js', 'app.js'])
+  for (const f of ['core/intent.js', 'core/capability.js', 'systems.js', 'logic.js', 'features/search.js', 'features/tutorial.js', 'features/search-ui.js', 'app.js'])
     vm.runInContext(fs.readFileSync(path.join(W, f), 'utf8'), win);
   return { win, doc, bridge, launched };
 }
@@ -167,32 +137,19 @@ test('UI: tutorial shows on first library view, three steps then marked seen; se
   win.onZamanEvent('folder', folder([{ name: 'b.nes', path: '/r/b.nes' }]));
   assert.strictEqual(win.ZG_tutorial.isOpen(), false, 'not shown again once seen');
 });
-test('UI: playing records a diary entry; the panel lists it and saves the note line', () => {
-  const { win, doc } = runUI();
+test('UI: playing a builtin game goes straight to the player', () => {
+  const { win, doc, bridge } = runUI();
   win.onZamanEvent('folder', folder([{ name: 'Super Mario.nes', path: '/storage/emulated/0/Games/Super Mario.nes' }]));
   win.ZG_tutorial.close();
   doc.byId.games.children[0].children[0].onclick();   // builtin NES plays directly
-  assert.strictEqual(win.ZG_memories.list().length, 1);
-  assert.strictEqual(win.ZG_memories.list()[0].name, 'Super Mario');
-  win.ZG_memoriesUI.open();
-  assert.strictEqual(win.ZG_memoriesUI.isOpen(), true);
-  const list = doc.byId.zgMemList;
-  assert.strictEqual(list.children.length, 1);
-  const rowEl = list.children[0];
-  const ta = rowEl.children.find((c) => c.className === 'zgMemNote');
-  const saveBtn = rowEl.children.find((c) => c.className === 'zgMemSave');
-  ta.value = 'وصلت للعالم 8';
-  saveBtn.onclick();
-  assert.strictEqual(win.ZG_memories.list()[0].note, 'وصلت للعالم 8');
-  assert.strictEqual(win.zgBack(), true, 'back closes the diary first');
-  assert.strictEqual(win.ZG_memoriesUI.isOpen(), false);
+  assert.strictEqual((bridge.played || []).length, 1);
+  assert.strictEqual(bridge.played[0].n, 'Super Mario');
 });
-test('UI: RetroArch launches also record a diary entry', () => {
+test('UI: RetroArch games launch through the pre-launch sheet', () => {
   const { win, doc, launched } = runUI();
   win.onZamanEvent('folder', folder([{ name: 'Sonic.md', path: '/storage/emulated/0/Games/Sonic.md' }]));
   win.ZG_tutorial.close();
   doc.byId.games.children[0].children[0].onclick();   // genesis -> pre-launch sheet
   doc.byId.preGo.onclick();
   assert.strictEqual(launched.length, 1);
-  assert.strictEqual(win.ZG_memories.list().length, 1);
 });

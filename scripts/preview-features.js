@@ -17,7 +17,6 @@ const states = {
   search: { pkgs: ['com.retroarch.aarch64'], folder: true, click: "var i=document.getElementById('zgSearchInput'); i.value='night'; i.oninput();" },
   tutorial: { pkgs: ['com.retroarch.aarch64'], folder: true, fresh: true },
   tutorial2: { pkgs: ['com.retroarch.aarch64'], folder: true, fresh: true, click: "document.getElementById('zgTutNext').click()" },
-  memories: { pkgs: ['com.retroarch.aarch64'], folder: true, click: "[...document.querySelectorAll('.game')].find(function(g){return /Block Hero/.test(g.textContent)}).click(); ZG_memories.setNote({name:'Block Hero',system:'nes',path:'/storage/emulated/0/Games/Block Hero.nes'},'وصلت للمرحلة 4 من غير ما أموت'); ZG_tutorial.close(); ZG_memoriesUI.open();" },
   settings_tut: { pkgs: ['com.retroarch.aarch64'], folder: true, click: "ZG_tutorial.close(); document.getElementById('gear').click(); [...document.querySelectorAll('#sheet summary')].find(function(s){return /التحكم/.test(s.textContent)}).click();" },
   about: { pkgs: ['com.retroarch.aarch64'], folder: true, click: "ZG_tutorial.close(); document.getElementById('aboutBtn').click(); try{document.getElementById('verLine').textContent='الإصدار 0.20.0-alpha'}catch(e){}" },
   lib_tab: { pkgs: ['com.retroarch.aarch64'], folder: true, click: "document.getElementById('zgLibBtn').click()" },

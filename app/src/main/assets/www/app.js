@@ -53,7 +53,7 @@
     var bd = document.getElementById('bellDot'); if (bd) bd.hidden = true;
     document.getElementById('notes').hidden = false;
   }
-  function call(fn) { try { return JSON.parse(fn()); } catch (e) { return null; } }
+  function call(fn) { try { return JSON.parse(fn()); } catch (e) { log('call failed: ' + (e && e.message ? e.message : e)); return null; } }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function store(k, v) { try { if (v === undefined) return window.localStorage.getItem(k); window.localStorage.setItem(k, v); } catch (e) { return null; } }
 
@@ -324,10 +324,23 @@
   var coverNodes = {}, nameNodes = {};
   function titleOf(path) { var t = ''; try { t = A.getTitle(path) || ''; } catch (e) { } return t; }
   function coverOf(path) { var c = ''; try { c = A.getCover(path) || ''; } catch (e) { } return c; }
+  // Covers come back from Java as base64 on the UI thread. Apply a few per frame so a long list never freezes.
+  var coverQ = [], coverBusy = false;
+  function nextFrame(f) { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(f); else setTimeout(f, 16); }
+  function drainCovers() {
+    var n = 0;
+    while (coverQ.length && n < 3) {
+      var it = coverQ.shift(); n++;
+      if (it.tile.isConnected === false) continue;
+      var c = coverOf(it.path); if (!c) continue;
+      it.tile.textContent = ''; it.tile.style.background = 'none'; it.tile.className = 'tile hasCover';
+      var im = document.createElement('img'); im.src = c; im.alt = ''; im.decoding = 'async'; it.tile.appendChild(im);
+    }
+    if (coverQ.length) nextFrame(drainCovers); else coverBusy = false;
+  }
   function applyCover(tile, path) {
-    var c = coverOf(path); if (!c) return;
-    tile.textContent = ''; tile.style.background = 'none'; tile.className = 'tile hasCover';
-    var im = document.createElement('img'); im.src = c; im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; tile.appendChild(im);
+    coverQ.push({ tile: tile, path: path });
+    if (!coverBusy) { coverBusy = true; nextFrame(drainCovers); }
   }
   var coverAsked = '';
   // تحديث المكتبة: فحص جديد للفولدرات + طلب الأغلفة من الأول (بيتنادى بعد أي إضافة لعبة وبالزرار وعند الرجوع للتطبيق)
@@ -372,24 +385,15 @@
   function extOfPath(p) { var i = p.lastIndexOf('.'); return i < 0 ? '' : p.slice(i + 1).toLowerCase(); }
   function coreName(sys) { return sys.core.replace(/_libretro\.(dll|so)$/i, ''); }
   function preLaunch(game) {
-    var ext = extOfPath(game.path);
-    var cands = S.SYSTEMS.filter(function (s) { return s.exts.indexOf(ext) >= 0 && L.statusFor(s.id, state.tier) !== 'unsupported'; });
     // The folder (or a unique extension) already decided the system when the game was listed. Never ask the user to choose it again.
-    var ambiguous = false;
     var chosen = game.system;
-    if (!ambiguous && (BUILTIN[chosen] || store('coreOk:' + chosen))) { play(game); return; }
+    if ((BUILTIN[chosen] || store('coreOk:' + chosen))) { play(game); return; }
     function draw() {
       var sys = L.systemById(chosen);
       $('preRA').hidden = !!BUILTIN[chosen];
       $('preCore').textContent = BUILTIN[chosen] ? 'اللعبة دي هتشتغل جوه ألعاب زمان (' + sys.ar + ').' : 'اللعبة دي هتفتح بالـ Core: ' + coreName(sys) + ' (' + sys.ar + '). لازم يكون منزّل جوه RetroArch، ولو مش منزّل هتشوف شاشة سودا.';
-      $('preWarn').hidden = !ambiguous;
-      $('preWarn').textContent = ambiguous ? 'الامتداد .' + ext + ' بيتشارك بين أكتر من نوع. اختار النوع الصح للعبتك:' : '';
+      $('preWarn').hidden = true;
       var box = $('preSys'); box.textContent = '';
-      if (ambiguous) cands.forEach(function (s) {
-        var b = el('button', 'row', (s.id === chosen ? '\u2713 ' : '') + s.ar + ' (' + coreName(s) + ')');
-        b.onclick = function () { chosen = s.id; store('sys:' + game.path, s.id); draw(); };
-        box.appendChild(b);
-      });
     }
     draw();
     $('preGo').onclick = function () {
@@ -408,7 +412,6 @@
       var pr = call(function () { return A.playBuiltin(game.path, game.system, game.name); });
       log('player ' + JSON.stringify(pr));
       if (!pr || !pr.ok) say(PLAY_ERR[pr && pr.error] || 'اللعبة ماشتغلتش. اختار فولدر الألعاب تاني وجرّب.');
-      else if (window.ZG_memories) window.ZG_memories.recordPlay(game);
       return;
     }
     var plan = L.planLaunch({ tier: state.tier, game: game, pkg: state.pkgs[0] });
@@ -420,13 +423,12 @@
     if (!r || !r.ok) {
       if (!(r && NO_HELP[r.error])) $('help').hidden = false;
       say(L.messageFor(r && r.error));
-    } else { $('help').hidden = true; if (window.ZG_memories) window.ZG_memories.recordPlay(game); }
+    } else { $('help').hidden = true; }
   }
 
   // Back button: close the top panel first. true = handled, false = let Android leave the app.
   window.ZG_preLaunch = preLaunch; // m20 extras: story card plays through the same launch flow
   window.zgBack = function () {
-    if (window.ZG_memoriesUI && window.ZG_memoriesUI.isOpen()) { window.ZG_memoriesUI.close(); return true; }
     if (window.ZG_libUI && window.ZG_libUI.isOpen()) { window.ZG_libUI.close(); return true; }
     if (window.ZG_tutorial && window.ZG_tutorial.isOpen()) { window.ZG_tutorial.close(); return true; }
     if (!$('pre').hidden) { $('pre').hidden = true; return true; }
@@ -597,10 +599,9 @@
     if (JSON.stringify(readPackages()) !== JSON.stringify(state.pkgs)) checkRetroArch();
   });
 
-  // hooks للميزات المنفصلة تحت features/ (بحث، ذكريات، شرح أزرار). كل ميزة بتشتغل لوحدها وبتتخطى بهدوء لو ناقصة.
+  // hooks للميزات المنفصلة تحت features/ (بحث، شرح أزرار). كل ميزة بتشتغل لوحدها وبتتخطى بهدوء لو ناقصة.
   window.ZG_app = { refresh: refreshLibrary, onFolder: onFolder, state: state, render: render, say: say, store: store, log: log, A: A, L: L, S: S };
   if (window.ZG_searchUI) window.ZG_searchUI.init(window.ZG_app);
-  if (window.ZG_memoriesUI) window.ZG_memoriesUI.init(window.ZG_app);
   if (window.ZG_tutorial) window.ZG_tutorial.init(window.ZG_app);
   if (window.ZG_libUI) window.ZG_libUI.init(window.ZG_app);
   checkDevice();
