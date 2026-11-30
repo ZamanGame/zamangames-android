@@ -1,3 +1,3 @@
-These two files are COPIES of src/android/capability.js and src/android/intent.js from the Windows/main tree
-(copied Nov 28 2026). They are here so the Android tree builds and tests on its own. Do not edit them here.
-To refresh from main: scripts/refresh-shared.sh (run from a checkout that has ../src/android).
+`capability.js` and `intent.js` are the shared unit-tested logic modules. They used to be copied from the Windows repo; the
+Windows repo no longer has them, so these copies are now the source of truth and are owned by this repo.
+`scripts/sync-core.js` wraps them into `app/src/main/assets/www/core/` (generated, committed on purpose) during `build.sh`.

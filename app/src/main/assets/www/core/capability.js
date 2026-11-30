@@ -1,4 +1,4 @@
-// GENERATED from src/android/capability.js by android/scripts/sync-core.js. Do not edit.
+// GENERATED from shared/capability.js by android/scripts/sync-core.js. Do not edit.
 window.ZG_capability = (function () { var module = { exports: {} };
 // Android device capability check. Rule-based: the thresholds below are conservative estimates
 // from emulator requirements, NOT measured on real phones. Input comes from the Android side

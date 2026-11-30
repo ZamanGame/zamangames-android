@@ -1,4 +1,4 @@
-// GENERATED from src/android/intent.js by android/scripts/sync-core.js. Do not edit.
+// GENERATED from shared/intent.js by android/scripts/sync-core.js. Do not edit.
 window.ZG_intent = (function () { var module = { exports: {} };
 // Android edition: builds the intent RetroArch for Android expects (docs.libretro.com/guides/cli-intro,
 // "On Android"). Pure functions, no Android APIs, so the logic is unit-tested on any machine.
