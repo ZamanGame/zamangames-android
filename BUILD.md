@@ -1,0 +1,58 @@
+# بناء تطبيق أندرويد (خطوات مختصرة)
+
+الملف ده هو الطريقة الوحيدة المعتمدة لبناء نسخة. مفيش بناء على CI، ومفيش ملفات سرية في الريبو.
+
+## 1. تجهيز البيئة (مرة واحدة، أو بعد أي جهاز جديد)
+
+    git clone https://github.com/ZamanGame/zamangames-android.git
+    cd zamangames-android
+    scripts/setup-toolchain.sh
+
+السكربت بينزّل ويظبّط النسخ المثبتة دي بالظبط:
+
+| المكوّن | الإصدار |
+|---|---|
+| JDK | 17 (آخر إصدار GA من 17، Adoptium) |
+| Gradle | 8.7 |
+| Android SDK | platform-tools، platforms;android-35، build-tools;35.0.0 |
+| cmdline-tools | 11076708 |
+| NDK | 26.1.10909125 |
+| CMake | 3.22.1 |
+
+كلها بتتحط في `~/android-env` (أو `$ZG_ANDROID_ENV`)، وبيكتب ملف `~/android-env/env.sh`.
+
+## 2. مكتبات النواة (مش في الريبو)
+
+    scripts/fetch-cores.sh
+
+بينزّل الـ `lib*_libretro_android.so` في `app/src/main/jniLibs/arm64-v8a/`. البناء بيرفض يكمل لو ناقصة.
+
+## 3. البناء
+
+    . ~/android-env/env.sh
+    echo "sdk.dir=$ANDROID_HOME" > local.properties
+    ./gradlew --no-daemon testFullReleaseUnitTest assembleFullRelease
+
+الناتج: `app/build/outputs/apk/full/release/app-full-release.apk` (غير موقّع لو المتغيرات تحت مش موجودة).
+
+## 4. التوقيع (اختياري، وللنشر لازم)
+
+مفتاح التوقيع **مش في الريبو ولا على GitHub**. موجود كأرشيف مشفّر على درايف في فولدر «مفاتيح التوقيع» (`zg-signing-key-backup.7z`)، وباسورده محفوظ عند صاحب المشروع.
+
+الطريقة: فك الأرشيف في `~/android-env/keys/` بحيث يبقى فيه `zg-release.jks` و`env.sh` و`pass.txt`، وبعدها:
+
+    . ~/android-env/env.sh
+    . ~/android-env/keys/env.sh
+    ./gradlew --no-daemon assembleFullRelease
+
+لازم `ZG_KEYSTORE` و`ZG_KEYSTORE_PASSWORD` و`ZG_KEY_ALIAS` و`ZG_KEY_PASSWORD` يكونوا متظبطين، وإلا الـ APK بيطلع غير موقّع.
+
+**قبل أي نشر:** تأكد إن بصمة الموقّع هي `d230f8277492a189bede4e3dc2f9539b6b4d20b3`:
+
+    apksigner verify --print-certs app/build/outputs/apk/full/release/app-full-release.apk
+
+لو البصمة مختلفة، مت publishش: أندرويد بيرفض تحديث بتوقيع مختلف، وده بيقفل مسار التحديث لكل المستخدمين الحاليين.
+
+## 5. نسخة المصدر الاحتياطية
+
+أرشيف يومي على درايف (مجلد «النسخ الاحتياطية» في مشروع «ألعاب زمان»)، اسمه `android-source-YYYY-MM-DD.zip`. الأرشيف بيستثني مخرجات البناء والمفاتيح.
