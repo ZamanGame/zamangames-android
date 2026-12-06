@@ -1008,14 +1008,21 @@ public class Bridge {
     /** Graphics level: "low", "balanced" (default) or "high". */
     @JavascriptInterface
     public String getQuality() { return prefs().getString("quality", autoQuality(activity)); }
-    /** Default graphics level picked from the phone: lots of RAM and cores = HD, little RAM = SD, otherwise balanced. Used until the user chooses. */
+    /** Default graphics level picked from the phone. The rules live in DeviceTier, which is pure and unit tested; this only collects the inputs. Used until the user chooses. */
     public static String autoQuality(android.content.Context c) {
         try {
             android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(android.content.Context.ACTIVITY_SERVICE);
             android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo(); am.getMemoryInfo(mi);
             double gb = mi.totalMem / 1073741824.0; int cores = Runtime.getRuntime().availableProcessors();
-            if (am.isLowRamDevice() || gb < 3.2) return "low";
-            if (gb >= 7.0 && cores >= 8) return "high";
+            boolean lowRam = am.isLowRamDevice();
+            String soc = android.os.Build.VERSION.SDK_INT >= 31 ? String.valueOf(android.os.Build.SOC_MODEL) : "";
+            // Written by GlInfo when the player probes the GPU, so it is already known on every launch after the first.
+            String gpu = "";
+            try { gpu = c.getSharedPreferences("zg_diag", android.content.Context.MODE_PRIVATE).getString("gpu", ""); } catch (Throwable ignored) { }
+            DeviceTier.Tier tier = DeviceTier.pick(soc, android.os.Build.HARDWARE, gpu, gb, cores, lowRam);
+            ZgLog.w("device", "tier=" + tier.level + " because=" + tier.reason + " ram_gb=" + String.format(java.util.Locale.US, "%.1f", gb)
+                    + " cores=" + cores + " gpu=" + (gpu == null || gpu.isEmpty() ? "unknown" : gpu) + " soc=" + (soc.isEmpty() ? "?" : soc));
+            return tier.level;
         } catch (Throwable t) { }
         return "balanced";
     }
