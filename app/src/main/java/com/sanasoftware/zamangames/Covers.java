@@ -35,6 +35,12 @@ final class Covers {
         REPO.put("n64", "Nintendo_-_Nintendo_64");
         REPO.put("nds", "Nintendo_-_Nintendo_DS");
         REPO.put("dc", "Sega_-_Dreamcast");
+        REPO.put("ps2", "Sony_-_PlayStation_2");
+        REPO.put("ps3", "Sony_-_PlayStation_3");
+        REPO.put("saturn", "Sega_-_Saturn");
+        REPO.put("segacd", "Sega_-_Mega-CD_-_Sega_CD");
+        REPO.put("gc", "Nintendo_-_GameCube");
+        REPO.put("wii", "Nintendo_-_Wii");
     }
 
     static String key(String path) { return Integer.toHexString(path.hashCode()); }
@@ -194,7 +200,7 @@ final class Covers {
     /** Tries to fetch one cover: box art first, then the title screen. Returns true when a new cover file was saved. A miss is remembered for 3 days, but never when the network failed. */
     static boolean fetch(Context c, String path, String system) {
         String repo = REPO.get(system);
-        if (repo == null) return false;
+        if (repo == null) { ZgLog.w("cover", "no cover source for system=" + system); return false; }
         File out = new File(dir(c), key(path) + ".jpg");
         File miss = new File(dir(c), key(path) + ".miss");
         if (out.exists()) return false;
@@ -207,7 +213,8 @@ final class Covers {
             if (hit == null && folder.equals("Named_Boxarts")) { for (String cand : candidates(base)) { byte[] d = fetchPng(repo, folder, cand); if (d != null && save(d, out)) return true; } }
             if (hit != null) { byte[] d = fetchPng(repo, folder, hit); if (d != null && save(d, out)) { try { java.nio.file.Files.write(new File(dir(c), key(path) + ".name").toPath(), title(hit).getBytes(java.nio.charset.StandardCharsets.UTF_8)); } catch (Exception ignored) { } return true; } }
         }
-        if (netFailed) return false;
+        if (netFailed) { ZgLog.w("cover", "network failed system=" + system + " game=" + baseName(path)); return false; }
+        ZgLog.w("cover", "no match system=" + system + " game=" + baseName(path) + " (index " + (index(c, repo, "Named_Boxarts") == null ? "unavailable" : "ok") + ")");
         try { miss.createNewFile(); miss.setLastModified(System.currentTimeMillis()); } catch (Exception e) { }
         return false;
     }

@@ -27,7 +27,7 @@ class GamePadView(
         var op = 1f; var hidden = false      // m47: per-control opacity, and "hidden" (only pills that are not Start can be hidden)
         var kx = 0f; var ky = 0f; var pointer = -1       // stick knob (-1..1) and owning pointer
     }
-    private val prefs = ctx.getSharedPreferences("zaman", Context.MODE_PRIVATE)
+    private val prefs = PlayerPrefs.get(ctx)
     private val els = ArrayList<El>()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f; color = 0x778FC1EA.toInt() }
@@ -55,9 +55,9 @@ class GamePadView(
         const val L2 = KeyEvent.KEYCODE_BUTTON_L2; const val R2 = KeyEvent.KEYCODE_BUTTON_R2
         const val SEL = KeyEvent.KEYCODE_BUTTON_SELECT; const val STA = KeyEvent.KEYCODE_BUTTON_START
         /** Systems with analog input, and their default control type. */
-        fun modes(sys: String): List<String> = when (sys) { "psx" -> listOf("dpad", "analog", "both"); "psp" -> listOf("dpad", "analog"); "n64" -> listOf("analog", "both"); "dc" -> listOf("both", "analog", "dpad"); else -> listOf("dpad", "analog") }
+        fun modes(sys: String): List<String> = when (sys) { "psx", "ps2" -> listOf("dpad", "analog", "both"); "psp" -> listOf("dpad", "analog"); "n64" -> listOf("analog", "both"); "dc" -> listOf("both", "analog", "dpad"); else -> listOf("dpad", "analog") }
         /** Systems whose core only reads the d-pad: the virtual stick drives the four directions (8-way). */
-        fun digitalStick(sys: String) = sys != "psp" && sys != "n64" && sys != "dc"
+        fun digitalStick(sys: String) = sys != "psp" && sys != "ps2" && sys != "n64" && sys != "dc"
         fun defaultMode(sys: String) = modes(sys)[0].let { if (sys == "psx") "dpad" else it }
         @JvmStatic var gameMode: String? = null
         fun modeOf(p: android.content.SharedPreferences, sys: String): String { val m = gameMode ?: p.getString("padmode_$sys", null); return if (m != null && m in modes(sys)) m else defaultMode(sys) }
@@ -73,7 +73,7 @@ class GamePadView(
     private fun build(m: String) {
         build0(m)
         val st = labelStyle
-        if (st != "console" && sys in setOf("snes", "nds", "psx", "psp", "dc")) {
+        if (st != "console" && sys in setOf("snes", "nds", "psx", "ps2", "psp", "dc")) {
             els.removeAll { it.id == "X" || it.id == "B" || it.id == "A" || it.id == "Y" }
             fun rd(id: String, l: String, c: Int) = El(id, l, c, Kind.ROUND)
             fun sy(id: String, sm: Int, c: Int) = El(id, "", c, Kind.ROUND, sm)
@@ -102,7 +102,7 @@ class GamePadView(
             "atari" -> els.addAll(listOf(round("B", "FIRE", B), pill("SELECT", "SELECT", SEL), pill("START", "RESET", STA)))
             "genesis" -> els.addAll(listOf(round("Y", "A", Y), round("B", "B", B), round("A", "C", A), pill("START", "START", STA)))
             "psp" -> els.addAll(listOf(symb("X", 4, X), symb("B", 1, B), symb("A", 2, A), symb("Y", 3, Y), pill("L", "L", L1), pill("R", "R", R1), pill("SELECT", "SELECT", SEL), pill("START", "START", STA)))
-            "psx" -> els.addAll(listOf(symb("X", 4, X), symb("B", 1, B), symb("A", 2, A), symb("Y", 3, Y), pill("L", "L1", L1), pill("L2", "L2", L2), pill("R", "R1", R1), pill("R2", "R2", R2), pill("SELECT", "SELECT", SEL), pill("START", "START", STA)))
+            "psx", "ps2" -> els.addAll(listOf(symb("X", 4, X), symb("B", 1, B), symb("A", 2, A), symb("Y", 3, Y), pill("L", "L1", L1), pill("L2", "L2", L2), pill("R", "R1", R1), pill("R2", "R2", R2), pill("SELECT", "SELECT", SEL), pill("START", "START", STA)))
             "n64" -> els.addAll(listOf(round("Y", "B", Y), round("B", "A", B), pill("L2", "Z", L2), pill("L", "L", L1), pill("R", "R", R1), pill("START", "START", STA),
                 El("cu", "C\u25B2", 0, Kind.CBTN), El("cd", "C\u25BC", 0, Kind.CBTN), El("cl", "C\u25C0", 0, Kind.CBTN), El("cr", "C\u25B6", 0, Kind.CBTN)))
             "dc" -> els.addAll(listOf(round("X", "Y", X), round("B", "A", B), round("A", "B", A), round("Y", "X", Y), pill("L2", "LT", L2), pill("R2", "RT", R2), pill("START", "START", STA)))
@@ -193,15 +193,23 @@ class GamePadView(
         return bad
     }
 
+    /** Display cutout / rounded corner space (px) the controls keep out of, landscape sides only. The picture itself still fills the whole screen. */
+    private var safeL = 0f; private var safeR = 0f
+    fun setSafe(l: Int, r: Int) {
+        if (safeL == l.toFloat() && safeR == r.toFloat()) return
+        safeL = l.toFloat(); safeR = r.toFloat()
+        if (width > 0 && height > 0) { layoutBase(width, height); load(); place(); onMenuSpot?.invoke(menuRect); invalidate() }
+    }
     private fun layoutBase(w: Int, h: Int) {
         land = w > h
         val u = if (land) h / 11f else w / 14f
         val m = if (land) u * 0.35f else u * 0.7f
+        val ml = m + (if (land) safeL else 0f); val mr = m + (if (land) safeR else 0f)   // horizontal margins keep clear of the cutout
         val hd = u * 1.45f
         val bothSticks = els.any { it.id == "ls" } && els.any { it.id == "dpad" }
         fun box(e: El?, cx: Float, cy: Float, hw: Float, hh: Float = hw) { e?.base?.set(cx - hw, cy - hh, cx + hw, cy + hh) }
         val py = minOf(h - u * 4.6f, h * 0.72f)   // portrait: lift the controls a little so the picture and the controls sit closer together
-        val dc = if (land) Pair(m + hd, h - m - hd) else Pair(m + hd, py)
+        val dc = if (land) Pair(ml + hd, h - m - hd) else Pair(ml + hd, py)
         box(el("dpad"), dc.first, dc.second, hd)
         val sr = u * 1.15f                                              // stick radius when shown next to the d-pad
         if (bothSticks) {
@@ -212,7 +220,7 @@ class GamePadView(
             box(el("ls"), dc.first, dc.second, hd * 1.12f)
             box(el("rs"), w * 0.63f, h - m - sr, sr)
         }
-        var fc = if (land) Pair(w - m - u * 1.7f, h - m - u * 1.7f) else Pair(w - m - u * 1.7f, py)
+        var fc = if (land) Pair(w - mr - u * 1.7f, h - m - u * 1.7f) else Pair(w - mr - u * 1.7f, py)
         val bs = u * 0.62f
         val sp = u * 1.05f
         when (sys) {
@@ -232,17 +240,17 @@ class GamePadView(
         }
         val sh = if (land) u * 0.34f else u * 0.38f; val sw = if (land) u * 0.85f else u * 1.0f
         val shoulderY = if (land) h * (if (sys == "n64") 0.30f else 0.40f) else (els.filter { it.kind != Kind.PILL }.minOfOrNull { it.base.top } ?: (h - u * 6f)) - u * 1.2f - sh   // portrait: above the highest control of any kind (stick-only and N64 C-buttons too)
-        box(el("L"), m + sw, shoulderY, sw, sh); box(el("R"), w - m - sw, shoulderY, sw, sh)
+        box(el("L"), ml + sw, shoulderY, sw, sh); box(el("R"), w - mr - sw, shoulderY, sw, sh)
         val y2 = shoulderY + sh * 2.5f
-        box(el("L2"), m + sw, if (sys == "n64" || sys == "dc") shoulderY + (if (el("L") != null) sh * 2.5f else 0f) else y2, sw, sh)
-        box(el("R2"), w - m - sw, y2, sw, sh)
-        if (el("L") == null) el("L2")?.base?.let { b -> val cy = shoulderY; b.set(m, cy - sh, m + 2 * sw, cy + sh) }
-        if (el("R") == null) el("R2")?.base?.let { b -> val cy = shoulderY; b.set(w - m - 2 * sw, cy - sh, w - m, cy + sh) }
+        box(el("L2"), ml + sw, if (sys == "n64" || sys == "dc") shoulderY + (if (el("L") != null) sh * 2.5f else 0f) else y2, sw, sh)
+        box(el("R2"), w - mr - sw, y2, sw, sh)
+        if (el("L") == null) el("L2")?.base?.let { b -> val cy = shoulderY; b.set(ml, cy - sh, ml + 2 * sw, cy + sh) }
+        if (el("R") == null) el("R2")?.base?.let { b -> val cy = shoulderY; b.set(w - mr - 2 * sw, cy - sh, w - mr, cy + sh) }
         val dpBottom = el("dpad")?.base?.bottom ?: (h - m)
         val my = if (land) h - m * 0.6f - sh else dc.second   // portrait with sticks + d-pad: Select/Start go between d-pad and buttons, not on top of the left stick
         val two = el("SELECT") != null
         if (land) {
-            val sx = (if (el("dpad") != null) el("dpad")!!.base.right else if (el("ls") != null) el("ls")!!.base.right else m + hd * 2) + u * 1.0f
+            val sx = (if (el("dpad") != null) el("dpad")!!.base.right else if (el("ls") != null) el("ls")!!.base.right else ml + hd * 2) + u * 1.0f
             val ex = fc.first - sp - bs - u * 1.0f
             if (two) box(el("SELECT"), sx, my, u * 0.7f, sh)
             box(el("START"), if (two) ex else sx, my, u * 0.7f, sh)
@@ -263,10 +271,15 @@ class GamePadView(
             }
         }
         txt.textSize = u * 0.5f
-        // The menu button sits at the top edge, centered, clear of the HUD corners and the controls.
+        // The menu button sits in the top-left corner (right of the L shoulder button when that one is there), never in the middle.
         val d = resources.displayMetrics.density; val bw = 46 * d; val bh = 40 * d
         val lb = el("L")?.base ?: el("L2")?.base
-        if (land) menuRect.set(w / 2f - bw / 2, 2 * d, w / 2f + bw / 2, 2 * d + bh)
+        if (land) {
+            var left = 8 * d + safeL
+            val top = 4 * d
+            if (lb != null && RectF.intersects(RectF(left, top, left + bw, top + bh), lb)) left = lb.right + 8 * d
+            menuRect.set(left, top, left + bw, top + bh)
+        }
         else menuRect.set(8 * d, 6 * d, 8 * d + bw, 6 * d + bh)
     }
 
@@ -290,7 +303,7 @@ class GamePadView(
         }
     }
 
-    fun hasDiamond() = sys in setOf("snes", "nds", "psx", "psp", "dc")
+    fun hasDiamond() = sys in setOf("snes", "nds", "psx", "ps2", "psp", "dc")
     private fun skin() = prefs.getString("padskin", "modern") ?: "modern"
 
     private fun drawGlass(c: Canvas, r0: RectF, round: Boolean, down: Boolean, selected: Boolean, sk: String) {

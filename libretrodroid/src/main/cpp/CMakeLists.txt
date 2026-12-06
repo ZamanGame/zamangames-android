@@ -56,6 +56,8 @@ add_library(libretrodroid SHARED
         fpssync.cpp
         environment.h
         environment.cpp
+        vkbridge.h
+        vkbridge.cpp
         input.h
         input.cpp
         shadermanager.h

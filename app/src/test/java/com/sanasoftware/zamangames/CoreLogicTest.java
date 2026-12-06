@@ -23,7 +23,7 @@ public class CoreLogicTest {
     }
     @Test public void newerApkFromOurRepoIsOffered() throws Exception {
         String sha = "a".repeat(64);
-        JSONObject r = UpdateCheck.parse(manifest(80, "https://github.com/ZamanGame/zaman-cores/releases/download/t/a.apk", sha), 79);
+        JSONObject r = UpdateCheck.parse(manifest(80, "https://github.com/ZamanGame/zamangames-releases/releases/download/t/a.apk", sha), 79);
         assertTrue(r.getBoolean("newer")); assertEquals(sha, r.getString("sha256"));
     }
     @Test public void olderOrForeignApkIsRejected() throws Exception {
@@ -33,7 +33,7 @@ public class CoreLogicTest {
         assertFalse(UpdateCheck.parse("not json", 79).getBoolean("newer"));
     }
     @Test public void badShaIsDropped() throws Exception {
-        JSONObject r = UpdateCheck.parse(manifest(90, "https://github.com/ZamanGame/zaman-cores/a.apk", "zz"), 79);
+        JSONObject r = UpdateCheck.parse(manifest(90, "https://github.com/ZamanGame/zamangames-releases/a.apk", "zz"), 79);
         assertEquals("", r.getString("sha256"));
     }
 }

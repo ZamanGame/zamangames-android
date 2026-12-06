@@ -583,6 +583,10 @@ JNIEXPORT jstring JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getAudi
     return env->NewStringUTF(LibretroDroid::getInstance().getAudioStats().c_str());
 }
 
+JNIEXPORT jstring JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getVideoStats(JNIEnv* env, jclass obj) {
+    return env->NewStringUTF(LibretroDroid::getInstance().getVideoStats().c_str());
+}
+
 JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setShaderConfig(
     JNIEnv* env,
     jclass obj,
@@ -619,4 +623,13 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_refreshAsp
 
 }
 
+}
+
+extern std::string zamanGetPhaseLine();
+extern std::string zamanGetPhaseLineB();
+extern "C" JNIEXPORT jstring JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getPhaseStats(JNIEnv* env, jclass obj) {
+ return env->NewStringUTF(zamanGetPhaseLine().c_str());
+}
+extern "C" JNIEXPORT jstring JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getPhaseStatsB(JNIEnv* env, jclass obj) {
+ return env->NewStringUTF(zamanGetPhaseLineB().c_str());
 }

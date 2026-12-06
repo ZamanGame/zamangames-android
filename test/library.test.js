@@ -40,6 +40,7 @@ test('percent and size text', () => {
 });
 test('error texts are Arabic and cover http codes', () => {
   assert.match(L.errorText('http_404'), /404/); assert.match(L.errorText('network'), /كمّل/); assert.match(L.errorText('whatever'), /فشل/);
+  for (const c of ['fw_list','fw_size','fw_magic','fw_md5']) assert.notEqual(L.errorText(c), L.errorText('whatever'));
 });
 test('bundled catalog: only free games with a checked github release link, license and source', () => {
   const games = L.normalize(root.ZG_libraryData);
@@ -113,4 +114,26 @@ test('every download source page is allowed by the Java openUrl list (HOMEBREW a
     if (!(exact || chd || own)) bad.push(sys + ' ' + u);
   }
   assert.deepStrictEqual(bad, []);
+});
+
+test('chd guess: exact name on one console is a clear pick, unknown names give none', () => {
+  const slugs = { psx: ['disney-s-aladdin-in-nasira-s-revenge', 'tekken-3'], ps2: ['tekken-tag-tournament', 'gran-turismo-4'], psp: ['tekken-dark-resurrection'] };
+  const g = L.chdGuess('Disney\'s Aladdin in Nasira\'s Revenge (USA).chd', slugs);
+  assert.ok(g && g.system === 'psx', JSON.stringify(g));
+  // the real file from the user's phone: no spaces, and the real name index
+  const real = L.chdGuess('disneysaladdininnasirasrevenge.chd');
+  assert.ok(real && real.system === 'psx' && real.exact, JSON.stringify(real));
+  assert.strictEqual(L.chdGuess('Zzz Unknown Thing.chd', slugs), null);
+  const both = L.chdGuess('Tekken 3', { psx: ['tekken-3'], ps2: ['tekken-3'], psp: [] });
+  assert.strictEqual(both.system, '');
+  assert.deepStrictEqual(both.list.sort(), ['ps2', 'psx']);
+});
+test('console pick list: likely first, then family order Sony, Nintendo, Sega, Atari with PS2, GC, Wii, Saturn', () => {
+  const p = L.pickList(['ps2']);
+  assert.deepStrictEqual(p.likely, ['ps2']);
+  assert.strictEqual(p.rest[0], 'psx');
+  ['ps2', 'ps3', 'gc', 'wii', 'saturn'].forEach(x => assert.ok(L.PICK_ORDER.indexOf(x) >= 0));
+  assert.ok(L.PICK_ORDER.indexOf('psp') < L.PICK_ORDER.indexOf('nes'));
+  assert.ok(L.PICK_ORDER.indexOf('wii') < L.PICK_ORDER.indexOf('mastersystem'));
+  assert.ok(L.PICK_ORDER.indexOf('dc') < L.PICK_ORDER.indexOf('atari'));
 });

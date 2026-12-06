@@ -54,6 +54,7 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setAudioEn
 JNIEXPORT jstring JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getAudioStats(JNIEnv* env, jclass obj);
 
 JNIEXPORT jlong JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getEmuFrames(JNIEnv* env, jclass obj);
+JNIEXPORT jstring JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getVideoStats(JNIEnv* env, jclass obj);
 
 }
 

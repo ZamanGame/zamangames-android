@@ -17,13 +17,13 @@ import java.util.regex.Pattern;
 /**
  * Cores downloaded after install (missing ones, or newer builds of the bundled ones). Source is only the manifest.json "cores" list of the ZamanGame mirror.
  * Every file is checked (size cap, sha256 from the manifest, 64-bit ARM ELF header) before it is stored read-only in filesDir/cores. The bundled core
- * stays as the fallback, so a bad download or a core that crashes can never leave the user without a working one. No BIOS, ROM or firmware is ever fetched.
+ * stays as the fallback, so a bad download or a core that crashes can never leave the user without a working one. No BIOS or ROM is ever fetched; the only firmware is PS3's official PS3UPDAT.PUP, fetched by Ps3Firmware straight from Sony.
  * The Play flavor never downloads code.
  */
 final class CoreStore {
     static final String ABI = "arm64-v8a";
     /** Fixed (non-latest) release that holds only the core files and cores.json, so APK releases never move it. */
-    static final String CORES_BASE = "https://github.com/ZamanGame/zaman-cores/releases/download/cores/";
+    static final String CORES_BASE = "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/";
     static final String CORES_URL = CORES_BASE + "cores.json";
     static final long MAX_SIZE = 80L * 1024 * 1024;
     private static final Pattern NAME = Pattern.compile("[a-z0-9_]{2,40}");
@@ -49,7 +49,7 @@ final class CoreStore {
                 String name = o.optString("name", ""), url = o.optString("url", ""), sha = o.optString("sha256", "").toLowerCase(Locale.ROOT);
                 if (url.isEmpty() && o.optString("file", "").matches("lib[a-z0-9_]{2,60}\\.so")) url = CORES_BASE + o.optString("file");
                 long size = o.optLong("bytes", o.optLong("size", 0));
-                if (!NAME.matcher(name).matches() || !ABI.equals(o.optString("abi", "")) || !o.optString("commit", "").matches("[0-9a-f]{7,40}") || !o.optString("source_url", "").startsWith("https://") || o.optString("license", "").trim().isEmpty() || !SHA.matcher(sha).matches()) continue;
+                if (!NAME.matcher(name).matches() || !ABI.equals(o.optString("abi", "")) || !(o.optString("commit", "").matches("[0-9a-f]{7,40}") || (o.optString("commit", "").isEmpty() && o.has("commit_verified") && !o.optBoolean("commit_verified", true))) || !o.optString("source_url", "").startsWith("https://") || o.optString("license", "").trim().isEmpty() || !SHA.matcher(sha).matches()) continue;
                 if (!url.startsWith(UpdateCheck.URL_PREFIX) || url.length() > 600 || !url.endsWith(".so")) continue;
                 if (size <= 0 || size > MAX_SIZE) continue;
                 List<String> sys = new ArrayList<>();
@@ -90,7 +90,13 @@ final class CoreStore {
         return bundledExists ? bundledPath : null;
     }
 
+    static boolean preferPackaged(String core, boolean exists) { return "play".equals(core) && exists; }
+
     static String pick(Context c, String core) {
+        // This APK carries the pinned Play telemetry build. Do not let an older
+        // on-demand copy silently hide the bundled fix on an in-place update.
+        String packaged = c.getApplicationInfo().nativeLibraryDir + "/lib" + core + "_libretro_android.so";
+        if (preferPackaged(core, new File(packaged).isFile())) return packaged;
         try {
             JSONObject s = state(c), e = s.optJSONObject(core);
             if (e != null && !BuildConfigPlay.on()) {
@@ -134,13 +140,35 @@ final class CoreStore {
 
     static String install(Context c, Entry e) { return install(c, e, null); }
 
+    private static final Object INSTALL_LOCK = new Object();
+
+    /** One core at a time. Two callers (the update check in Bridge and the background job) both sync the whole list, and a shared .part file made one attempt delete the other's temp file. */
     static String install(Context c, Entry e, Progress pr) {
         if (BuildConfigPlay.on()) return "play";
+        synchronized (INSTALL_LOCK) {
+            String r = "error";
+            for (int attempt = 0; attempt < 3; attempt++) {
+                r = installOnce(c, e, pr);
+                if (!isRetryable(r)) return r;
+                if (attempt < 2) { try { Thread.sleep(600L * (attempt + 1)); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; } }
+            }
+            ZgLog.w("cores", "install " + e.name + " gave up after retries -> " + r);
+            return r;
+        }
+    }
+
+    private static boolean isRetryable(String r) { return "error".equals(r) || "nofile".equals(r) || "size".equals(r) || "sha".equals(r) || "elf".equals(r) || "move".equals(r); }
+
+    private static String freeMb(Context c) { try { android.os.StatFs f = new android.os.StatFs(c.getFilesDir().getAbsolutePath()); return String.valueOf(f.getAvailableBytes() / (1024 * 1024)); } catch (Throwable t) { return "?"; } }
+
+    private static String installOnce(Context c, Entry e, Progress pr) {
         File tmp = null;
         try {
             JSONObject s = state(c), cur = s.optJSONObject(e.name);
             if (cur != null && e.sha256.equals(cur.optString("sha")) && new File(dir(c), cur.optString("file", "x")).isFile()) return "same";
-            tmp = new File(dir(c), e.name + ".part");
+            File d = dir(c);
+            if (!d.isDirectory()) { try { d.delete(); } catch (Exception ig) { } d.mkdirs(); ZgLog.w("cores", "install " + e.name + " cores dir was not a directory, recreated isdir=" + d.isDirectory() + " free_mb=" + freeMb(c)); }
+            tmp = new File(d, e.name + ".part." + Long.toHexString(System.nanoTime()));
             java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(e.url).openConnection();
             h.setConnectTimeout(10000); h.setReadTimeout(20000); h.setInstanceFollowRedirects(true);
             if (h.getResponseCode() != 200) return "http";
@@ -166,7 +194,11 @@ final class CoreStore {
             s.put(e.name, ne); save(c, s);
             if (old != null && !old.equals(fn)) new File(dir(c), old).delete();
             return "ok";
-        } catch (Exception ex) { return "error"; }
+        } catch (java.io.FileNotFoundException fe) {
+            File d2 = dir(c);
+            ZgLog.w("cores", "install " + e.name + " nofile isdir=" + d2.isDirectory() + " canwrite=" + d2.canWrite() + " free_mb=" + freeMb(c) + " tmp=" + (tmp == null ? "null" : tmp.getName()) + " msg=" + fe.getMessage());
+            return "nofile";
+        } catch (Exception ex) { String m = String.valueOf(ex.getMessage()); if (m.length() > 120) m = m.substring(0, 120); ZgLog.w("cores", "install " + e.name + " exc " + ex.getClass().getName() + ": " + m.replaceAll("[?&]sig=[^&\\s]*|jwt=[^&\\s]*", "")); return "error"; }
         finally { if (tmp != null) tmp.delete(); }
     }
 
@@ -189,14 +221,37 @@ final class CoreStore {
         return j == null ? "offline" : syncFromManifest(c, j);
     }
 
+    /**
+     * One-time cleanup. Older builds downloaded the play core even though the bundled one always wins in pick(),
+     * so that copy just sat in filesDir/cores. Delete exactly that one file and drop its state entry; nothing else
+     * in the cores folder is touched. Safe to call on every launch: it does nothing once the entry is gone.
+     */
+    static void dropCachedPlayCore(Context c) {
+        if (BuildConfigPlay.on()) return;
+        try {
+            JSONObject s = state(c);
+            JSONObject e = s.optJSONObject("play");
+            if (e == null) return;
+            String fn = e.optString("file", "");
+            long bytes = 0;
+            if (fn.matches("libplay_[a-z0-9_]*\\.so")) {
+                File f = new File(dir(c), fn);
+                if (f.isFile()) { bytes = f.length(); if (!f.delete()) { ZgLog.w("cores", "cached play core not deleted file=" + fn); return; } }
+            }
+            s.remove("play"); save(c, s);
+            ZgLog.w("cores", "removed cached play core file=" + fn + " bytes=" + bytes);
+        } catch (Throwable t) { ZgLog.w("cores", "cached play cleanup failed: " + t.getClass().getSimpleName()); }
+    }
+
     /** Short error code for the UI when a core the user asked for cannot be installed. */
-    static String errorCode(String r) { return "http".equals(r) || "offline".equals(r) || "error".equals(r) ? "network" : "play".equals(r) ? "core_play" : "core_bad"; }
+    static String errorCode(String r) { return "http".equals(r) || "offline".equals(r) || "error".equals(r) ? "network" : "play".equals(r) ? "core_play" : "nofile".equals(r) || "move".equals(r) ? "core_space" : "core_bad"; }
 
     /** Reads the cores list and installs what is missing or outdated. Needed = builds listed in the manifest that differ from what is installed. */
     static String syncFromManifest(Context c, String manifestJson) {
         if (BuildConfigPlay.on()) return "play";
         int ok = 0, fail = 0;
         for (Entry e : parse(manifestJson)) {
+            if (e.name.equals("rpcs3") && pick(c, "rpcs3") == null) continue;   // heavy PS3 core: downloaded only when the user opens a PS3 game
             String r = install(c, e);
             if (r.equals("ok")) ok++; else if (!r.equals("same")) { fail++; ZgLog.w("cores", "install " + e.name + " -> " + r); }
         }

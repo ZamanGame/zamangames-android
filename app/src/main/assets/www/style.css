@@ -197,3 +197,4 @@ nav,.nav,#nav{background:rgba(10,16,32,.94)!important;border-top:1px solid var(-
 
 .favBtn{color:#ffd24a}.favBtn.on{background:#3a2f0c;border-color:#ffd24a}
 .licList{margin:6px 6px;padding:0 18px 0 6px;line-height:1.7}.licList li{margin:6px 0}
+.mvList button.mvMore{grid-column:1/-1;background:transparent;border-style:dashed;opacity:.85}.mvHint{grid-column:1/-1;font-size:13px;opacity:.75;margin-top:2px}.mvList button.mvLikely{border-color:#7dd3fc;background:#0b3a66;font-weight:700}

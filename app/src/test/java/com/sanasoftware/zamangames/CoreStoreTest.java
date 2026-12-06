@@ -5,12 +5,18 @@ import java.util.List;
 import org.junit.Test;
 
 public class CoreStoreTest {
+ @org.junit.Test public void packagedPlayOverridesOldDownloadOnlyWhenPresent() {
+  org.junit.Assert.assertTrue(CoreStore.preferPackaged("play", true));
+  org.junit.Assert.assertFalse(CoreStore.preferPackaged("play", false));
+  org.junit.Assert.assertFalse(CoreStore.preferPackaged("ppsspp", true));
+ }
+
     private static final String SHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private static String entry(String name, String url, String sha, long size, String abi) {
         return "{\"name\":\"" + name + "\",\"abi\":\"" + abi + "\",\"url\":\"" + url + "\",\"sha256\":\"" + sha + "\",\"size\":" + size + ",\"commit\":\"abcdef1\",\"source_url\":\"https://x\",\"license\":\"GPL\",\"systems\":[\"saturn\"]}";
     }
     private static String man(String... es) { return "{\"schema\":1,\"cores\":[" + String.join(",", es) + "]}"; }
-    private static final String OK_URL = "https://github.com/ZamanGame/zaman-cores/releases/download/cores-1/libyabause_libretro_android.so";
+    private static final String OK_URL = "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-1/libyabause_libretro_android.so";
 
     @Test public void validEntryIsKept() {
         List<CoreStore.Entry> l = CoreStore.parse(man(entry("yabause", OK_URL, SHA, 1000, "arm64-v8a")));
@@ -26,7 +32,7 @@ public class CoreStoreTest {
     }
     @Test public void badEntriesAreDroppedNotRepaired() {
         assertEquals(0, CoreStore.parse(man(entry("yabause", "https://evil.example/x.so", SHA, 1000, "arm64-v8a"))).size());
-        assertEquals(0, CoreStore.parse(man(entry("yabause", "https://github.com/ZamanGame/zaman-cores/x.zip", SHA, 1000, "arm64-v8a"))).size());
+        assertEquals(0, CoreStore.parse(man(entry("yabause", "https://github.com/ZamanGame/zamangames-releases/x.zip", SHA, 1000, "arm64-v8a"))).size());
         assertEquals(0, CoreStore.parse(man(entry("yabause", "https://github.com/ZamanGameEvil/x.so", SHA, 1000, "x86_64"))).size());
         assertEquals(0, CoreStore.parse(man(entry("yabause", OK_URL, "abc", 1000, "arm64-v8a"))).size());
         assertEquals(0, CoreStore.parse(man(entry("../evil", OK_URL, SHA, 1000, "arm64-v8a"))).size());
@@ -37,7 +43,7 @@ public class CoreStoreTest {
         String m = "{\"schema\":1,\"cores\":[{\"name\":\"snes9x\",\"file\":\"libsnes9x_libretro_android.so\",\"bytes\":3081568,\"abi\":\"arm64-v8a\",\"commit\":\"abcdef1234\",\"source_url\":\"https://github.com/libretro/snes9x\",\"sha256\":\"" + SHA + "\",\"upstream_last_modified\":\"x\",\"license\":\"Non-commercial\"}]}";
         List<CoreStore.Entry> l = CoreStore.parse(m);
         assertEquals(1, l.size());
-        assertEquals("https://github.com/ZamanGame/zaman-cores/releases/download/cores/libsnes9x_libretro_android.so", l.get(0).url);
+        assertEquals("https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libsnes9x_libretro_android.so", l.get(0).url);
         assertEquals(3081568, l.get(0).size);
         assertEquals(0, CoreStore.parse(m.replace("libsnes9x_libretro_android.so", "../x.so")).size());
     }
@@ -70,5 +76,21 @@ public class CoreStoreTest {
         assertEquals("/b/libx.so", CoreStore.choose("/d/x.so", false, "/b/libx.so", true));
         assertEquals("/d/x.so", CoreStore.choose("/d/x.so", true, "/b/libx.so", true));
         assertEquals("/d/x.so", CoreStore.choose("/d/x.so", true, "/b/libx.so", false));
+    }
+
+    @Test public void emptyCommitOnlyWhenMarkedUnverified() {
+        String base = "{\"schema\":1,\"cores\":[{\"name\":\"ppsspp\",\"file\":\"libppsspp_libretro_android.so\",\"bytes\":100,\"abi\":\"arm64-v8a\",\"commit\":\"\",%s\"source_url\":\"https://buildbot.libretro.com/x\",\"license\":\"GPL-2.0\",\"systems\":[\"psp\"],\"sha256\":\"" + SHA + "\"}]}";
+        assertEquals(0, CoreStore.parse(String.format(base, "")).size());
+        assertEquals(0, CoreStore.parse(String.format(base, "\"commit_verified\":true,")).size());
+        assertEquals(1, CoreStore.parse(String.format(base, "\"commit_verified\":false,")).size());
+    }
+
+    @Test public void liveMirrorSnapshotIsFullyAccepted() throws Exception {
+        String j = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(CoreStoreTest.class.getResource("/cores-live-snapshot.json").toURI())), "UTF-8");
+        int listed = new org.json.JSONObject(j).getJSONArray("cores").length();
+        java.util.List<CoreStore.Entry> got = CoreStore.parse(j);
+        assertEquals("every mirror entry passes the app's checks", listed, got.size());
+        java.util.Set<String> n = new java.util.HashSet<>(); for (CoreStore.Entry e : got) n.add(e.name);
+        assertTrue(n.contains("play") && n.contains("dolphin") && n.contains("yabause") && n.contains("rpcs3"));
     }
 }

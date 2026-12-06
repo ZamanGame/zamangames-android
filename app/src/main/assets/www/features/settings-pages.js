@@ -26,6 +26,7 @@
   }
   sheet.addEventListener('click', function (e) {
     var t = e.target, r = t.closest ? t.closest('.srow') : null;
+    if (r && r.id === 'aboutRow') { $('aboutBtn').click(); return; }
     if (r) { page(r.getAttribute('data-page')); return; }
     if (t.closest && t.closest('.pgBack')) { page(''); refresh(); return; }
     setTimeout(refresh, 60);

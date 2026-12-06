@@ -18,6 +18,7 @@
 #ifndef LIBRETRODROID_VIDEO_H
 #define LIBRETRODROID_VIDEO_H
 
+#include <string>
 #include <GLES2/gl2.h>
 #include <optional>
 #include <array>
@@ -29,6 +30,8 @@
 #include "videolayout.h"
 
 namespace libretrodroid {
+
+std::string videoStats();
 
 class Video {
 public:

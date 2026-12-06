@@ -15,7 +15,9 @@
  *     along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include <GLES2/gl2.h>
+#include <GLES3/gl3.h>
+#include <atomic>
+#include <vector>
 #include <EGL/egl.h>
 #include <cstdlib>
 #include <string>
@@ -137,10 +139,33 @@ void Video::updateProgram() {
     renderer->setShaders(shaders);
 }
 
+// Zaman Games: what was really drawn to the screen (not just emulated)
+static std::atomic<long> gPresented{0}, gProbeLit{0}, gProbeBlack{0}, gGlErrors{0};
+static std::atomic<unsigned> gLastErr{0};
+std::string videoStats() {
+    return "presented=" + std::to_string(gPresented.load()) + " probe_lit=" + std::to_string(gProbeLit.load()) + " probe_black=" + std::to_string(gProbeBlack.load()) +
+           " gl_errors=" + std::to_string(gGlErrors.load()) + " last_err=0x" + [](unsigned v) { char b[16]; snprintf(b, sizeof b, "%x", v); return std::string(b); }(gLastErr.load());
+}
+
 void Video::renderFrame() {
     if (skipDuplicateFrames && !isDirty) return;
     isDirty = false;
 
+    // Zaman Games: hardware cores (Play! on PS2) leave their own GL state behind (vertex array, buffers, scissor, blending, color mask...).
+    // With a vertex array or buffer still bound, the client-side vertex pointers below are rejected and nothing is drawn: a black screen at full speed.
+    while (glGetError() != GL_NO_ERROR) { }
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_RASTERIZER_DISCARD);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
+    glStencilMask(0xFF);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glDisable(GL_DEPTH_TEST);
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -210,6 +235,23 @@ void Video::renderFrame() {
         glBindTexture(GL_TEXTURE_2D, 0);
 
         glUseProgram(0);
+    }
+
+    long n = ++gPresented;
+    GLenum err = glGetError();
+    if (err != GL_NO_ERROR) { gGlErrors++; gLastErr = err; }
+    // one-shot probe, a few times per second at most: read 9 pixels of what was just drawn to the screen and note if they are all black
+    if (n <= 3 || n % 120 == 0) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        int w = videoLayout.getScreenWidth(), h = videoLayout.getScreenHeight();
+        bool lit = false;
+        for (int iy = 1; iy <= 3 && !lit; iy++) for (int ix = 1; ix <= 3 && !lit; ix++) {
+            unsigned char px[4] = {0, 0, 0, 0};
+            glReadPixels(w * ix / 4, h * iy / 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            if (px[0] > 8 || px[1] > 8 || px[2] > 8) lit = true;
+        }
+        if (lit) gProbeLit++; else gProbeBlack++;
+        while (glGetError() != GL_NO_ERROR) { }
     }
 }
 

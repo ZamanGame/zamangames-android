@@ -27,18 +27,47 @@
     return t.map(function (w) { return ROMAN[w] || w; }).filter(function (w, i) { return !(i === 0 && w === 'the'); });
   }
   var SLUGS = root.ZG_chdSlugs || (typeof require !== 'undefined' ? (function () { try { return require('./chd-slugs.js'); } catch (e) { return null; } })() : null);
-  function chdSlug(system, name, slugs) {
-    var list = (slugs || SLUGS || {})[system]; if (!list || !name) return '';
-    var q = toks(name); if (!q.length) return '';
+  function chdMatch(system, name, slugs) {
+    var list = (slugs || SLUGS || {})[system]; if (!list || !name) return { slug: '', score: 0 };
+    var q = toks(name); if (!q.length) return { slug: '', score: 0 };
     var qs = q.join('-'), best = '', bs = 0;
     for (var i = 0; i < list.length; i++) {
       var st = toks(list[i].replace(/-/g, ' ')), k = st.join('-');
-      if (k === qs || k.replace(/-/g, '') === qs.replace(/-/g, '')) return list[i];
+      if (k === qs || k.replace(/-/g, '') === qs.replace(/-/g, '')) return { slug: list[i], score: 1 };
       var inter = 0; st.forEach(function (w) { if (q.indexOf(w) >= 0) inter++; });
       var sc = inter / (st.length + q.length - inter);
       if (sc > bs || (sc === bs && best && list[i].length < best.length)) { bs = sc; best = list[i]; }
     }
-    return bs >= 0.75 ? best : '';
+    return bs >= 0.75 ? { slug: best, score: bs } : { slug: '', score: bs };
+  }
+  function chdSlug(system, name, slugs) { return chdMatch(system, name, slugs).slug; }
+  // Which console a disc file name belongs to, from the chdstation name index (PS1, PS2, PSP). exact = the name equals a known page name.
+  // -> { system, exact } when one console matches clearly, { system: '', list: [ids by score] } when several match, null when none.
+  function chdGuess(name, slugs) {
+    name = String(name || '').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/\b(disc|cd)\s*\d+\b/ig, ' ').trim();
+    var r = ['psx', 'ps2', 'psp'].map(function (id) { var m = chdMatch(id, name, slugs); return { id: id, score: m.slug ? m.score : 0 }; }).filter(function (x) { return x.score >= 0.75; });
+    if (!r.length) return null;
+    r.sort(function (a, b) { return b.score - a.score; });
+    if (r.length === 1 || r[0].score - r[1].score >= 0.15) return { system: r[0].id, exact: r[0].score === 1, list: r.map(function (x) { return x.id; }) };
+    return { system: '', exact: false, list: r.map(function (x) { return x.id; }) };
+  }
+  // Order for the "which console" list: family by family. Xbox has no core here, so it is not listed.
+  var PICK_ORDER = ['psx', 'ps2', 'ps3', 'psp', 'nes', 'snes', 'n64', 'gc', 'wii', 'gb', 'gbc', 'gba', 'nds', 'mastersystem', 'genesis', 'saturn', 'dc', 'atari'];
+  // Likely consoles from what the file itself says (kind: cd | dvd, lsize: disc bytes). Max 3, best first. A guess, used only to order buttons; it never moves a file.
+  function candidates(kind, lsize) {
+    var GB = 1073741824, n = Number(lsize) || 0;
+    if (kind === 'cd') return n > 800000000 ? ['ps2', 'saturn', 'dc'] : ['psx', 'ps2', 'saturn'];
+    if (kind === 'dvd') {
+      if (n > 4.8 * GB) return ['wii', 'ps3', 'ps2'];
+      if (n > 1.9 * GB) return ['ps2', 'wii', 'ps3'];
+      if (n > 1.2 * GB && n < 1.6 * GB) return ['gc', 'psp', 'ps2'];
+      return ['psp', 'ps2', 'gc'];
+    }
+    return [];
+  }
+  function pickList(likely) {
+    var l = (likely || []).filter(function (x) { return PICK_ORDER.indexOf(x) >= 0; });
+    return { likely: l, rest: PICK_ORDER.filter(function (x) { return l.indexOf(x) < 0; }) };
   }
   // مصادر ألعاب مجانية ومرخّصة (homebrew) للأنظمة اللي مالهاش صفحات ألعاب تجارية. صفحة واحدة لكل جهاز، اتفحصت يوم 30/11/2026.
   // ده مش بديل ألعاب الشركات: فيها ألعاب عملها هواة وأصحابها سمحوا بنشرها (الصفحة نفسها بتقول كده، ومش أنا اللي متأكد من كل لعبة).
@@ -119,6 +148,8 @@
   function percent(done, total) { return total > 0 ? Math.max(0, Math.min(100, Math.floor(done * 100 / total))) : -1; }
 
   var ERRORS = {
+    sys_size: 'ملفات نظام GameCube/Wii حجمها مش مظبوط. جرّب تاني بعد شوية.',
+    sys_bad: 'ملفات نظام GameCube/Wii اتحملت بس مش سليمة. جرّب تاني.',
     bad_link: 'الرابط مش صالح. لازم يبدأ بـ http أو https.',
     no_access: 'محتاج صلاحية الملفات الأول. فعّلها من الإعدادات.',
     network: 'النت قطع. اضغط "كمّل" يكمّل من نفس المكان.',
@@ -127,6 +158,11 @@
     too_big: 'الكتالوج كبير أوي.',
     core_play: 'النسخة دي مش بتنزّل نواة. استخدم النسخة المباشرة.',
     core_bad: 'الملف اللي اتنزّل مش سليم، فاتلغى. جرّب تاني بعدين.',
+    core_space: 'مفيش مساحة كفاية أو التطبيق مش قادر يكتب ملف النواة. فضّي شوية مساحة من التخزين وجرّب تاني.',
+    fw_list: 'مقدرتش أوصل لسيرفر Sony عشان أعرف آخر فيرموير. تأكد من النت وجرّب تاني.',
+    fw_size: 'حجم فيرموير Sony مش زي المتوقع، فاتلغى. جرّب تاني بعدين.',
+    fw_magic: 'ملف الفيرموير مش سليم، فاتلغى. جرّب تاني.',
+    fw_md5: 'الفيرموير اتنزّل بس بصمته (MD5) مختلفة، فاتلغى. جرّب تاني.',
     not_published: 'النواة دي لسه مش متاحة للتنزيل.',
     move_failed: 'معرفتش أنقل الملفات.'
   };
@@ -164,6 +200,6 @@
     return bs >= 0.6 ? best : null;
   }
 
-  var api = { sourceFor: sourceFor, HOMEBREW: HOMEBREW, matchPending: matchPending, GENRES: GENRES, chdSlug: chdSlug, CHD: CHD, WEB_ONLY: WEB_ONLY, SITE_LIBRARY: SITE_LIBRARY, validSitePage: validSitePage, sitePageFor: sitePageFor, SYSTEM_IDS: SYSTEM_IDS, validUrl: validUrl, normalize: normalize, merge: merge, bySystem: bySystem, counts: counts, fmtBytes: fmtBytes, percent: percent, errorText: errorText, systemForName: systemForName, nameFromUrl: nameFromUrl };
+  var api = { candidates: candidates, sourceFor: sourceFor, HOMEBREW: HOMEBREW, matchPending: matchPending, GENRES: GENRES, chdSlug: chdSlug, chdMatch: chdMatch, chdGuess: chdGuess, pickList: pickList, PICK_ORDER: PICK_ORDER, CHD: CHD, WEB_ONLY: WEB_ONLY, SITE_LIBRARY: SITE_LIBRARY, validSitePage: validSitePage, sitePageFor: sitePageFor, SYSTEM_IDS: SYSTEM_IDS, validUrl: validUrl, normalize: normalize, merge: merge, bySystem: bySystem, counts: counts, fmtBytes: fmtBytes, percent: percent, errorText: errorText, systemForName: systemForName, nameFromUrl: nameFromUrl };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ZG_library = api;
 })(typeof window !== 'undefined' ? window : this);

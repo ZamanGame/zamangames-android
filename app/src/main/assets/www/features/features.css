@@ -22,3 +22,8 @@
 .zgTutDots{display:flex;gap:8px;justify-content:center;margin-bottom:14px}
 .zgTutDots i{width:8px;height:8px;border-radius:50%;background:var(--line);display:inline-block}
 .zgTutDots i.on{background:var(--acc2)}
+/* review N-24/N-28: tutorial above the bottom bar and scrollable; list never ends under the bar */
+.zgTut{z-index:10000}
+.zgTut .panel{max-height:94vh;overflow-y:auto;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+#games{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+#gmenu .delActs{flex-direction:column}

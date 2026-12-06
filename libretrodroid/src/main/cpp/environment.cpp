@@ -1,3 +1,6 @@
+#include <mutex>
+#include <string>
+#include <cstdio>
 /*
  *     Copyright (C) 2020  Filippo Scognamiglio
  *
@@ -29,13 +32,20 @@
 #include "log.h"
 #include "environment.h"
 #include "vfs/vfs.h"
+#include "vkbridge.h"
+#include "libretro_vulkan.h"
 #include "microphone/microphoneinterface.h"
+
+static std::mutex zgPhaseMutex;
+static std::string zgPhaseLine;
+static std::string zgPhaseLineB;
 
 void Environment::initialize(
     const std::string &requiredSystemDirectory,
     const std::string &requiredSavesDirectory,
     retro_hw_get_current_framebuffer_t required_callback_get_current_framebuffer
 ) {
+    { std::lock_guard<std::mutex> lock(zgPhaseMutex); zgPhaseLine.clear(); zgPhaseLineB.clear(); }
     callback_get_current_framebuffer = required_callback_get_current_framebuffer;
     systemDirectory = requiredSystemDirectory;
     savesDirectory = requiredSavesDirectory;
@@ -54,6 +64,8 @@ void Environment::deinitialize() {
 
     pixelFormat = RETRO_PIXEL_FORMAT_RGB565;
     useHWAcceleration = false;
+    useVulkan = false;
+    preferVulkan = false;
     useDepth = false;
     useStencil = false;
     bottomLeftOrigin = false;
@@ -146,6 +158,15 @@ bool Environment::environment_handle_set_controller_info(const struct retro_cont
 }
 
 bool Environment::environment_handle_set_hw_render(struct retro_hw_render_callback* hw_render_callback) {
+    if (hw_render_callback->context_type == RETRO_HW_CONTEXT_VULKAN) {
+        // Zaman patch: Vulkan cores render off-screen, frames are read back.
+        useVulkan = true;
+        useHWAcceleration = false;
+        pixelFormat = RETRO_PIXEL_FORMAT_XRGB8888;
+        hw_context_destroy = hw_render_callback->context_destroy;
+        hw_context_reset = hw_render_callback->context_reset;
+        return true;
+    }
     useHWAcceleration = true;
     useDepth = hw_render_callback->depth;
     useStencil = hw_render_callback->stencil;
@@ -178,9 +199,17 @@ bool Environment::environment_handle_get_microphone_interface(struct retro_micro
     return true;
 }
 
+std::string zamanGetPhaseLineB() { std::lock_guard<std::mutex> lock(zgPhaseMutex); return zgPhaseLineB; }
+std::string zamanGetPhaseLine() { std::lock_guard<std::mutex> lock(zgPhaseMutex); return zgPhaseLine; }
 void Environment::callback_retro_log(enum retro_log_level level, const char *fmt, ...) {
     va_list argptr;
     va_start(argptr, fmt);
+    if(fmt && strstr(fmt, "[zaman]") != nullptr) {
+        char line[2200]; va_list copy; va_copy(copy, argptr);
+        vsnprintf(line, sizeof(line), fmt, copy); va_end(copy);
+        if(strstr(line, "phase_v1 ") != nullptr) { std::lock_guard<std::mutex> lock(zgPhaseMutex); zgPhaseLine = line; }
+        else if(strstr(line, "phase_v1b ") != nullptr) { std::lock_guard<std::mutex> lock(zgPhaseMutex); zgPhaseLineB = line; }
+    }
 
     switch (level) {
 #if VERBOSE_LOGGING
@@ -255,9 +284,27 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
             return true;
         }
 
+        case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: {
+            LOGD("Called SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE");
+            auto n = static_cast<const struct retro_hw_render_context_negotiation_interface*>(data);
+            if (n && n->interface_type == RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN) {
+                zvk::setNegotiation(data);
+                return true;
+            }
+            return false;
+        }
+
+        case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE: {
+            LOGD("Called GET_HW_RENDER_INTERFACE");
+            if (!useVulkan) return false;
+            return zvk::getInterface(static_cast<void**>(data));
+        }
+
         case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: {
             LOGD("Called RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER");
-            *((unsigned*) data) = retro_hw_context_type::RETRO_HW_CONTEXT_OPENGLES3;
+            *((unsigned*) data) = preferVulkan
+                ? retro_hw_context_type::RETRO_HW_CONTEXT_VULKAN
+                : retro_hw_context_type::RETRO_HW_CONTEXT_OPENGLES3;
             return true;
         }
 
@@ -378,6 +425,9 @@ retro_hw_context_reset_t Environment::getHwContextDestroy() const {
 struct retro_disk_control_callback* Environment::getRetroDiskControlCallback() const {
     return retro_disk_control_callback;
 }
+
+bool Environment::isUseVulkan() const { return useVulkan; }
+void Environment::setPreferVulkan(bool v) { preferVulkan = v; }
 
 int Environment::getPixelFormat() const {
     return pixelFormat;

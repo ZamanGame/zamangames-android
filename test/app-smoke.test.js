@@ -155,10 +155,12 @@ test('all systems bundled: no RetroArch UI is shown and a Genesis game plays in-
   assert.strictEqual(els.pre.hidden, true);
   assert.strictEqual(bridge.played[0].sy, 'genesis');
 });
-test('copy error log button copies the device log', () => {
+test('send log button shares the full log as a file; there is no copy button', () => {
   const { els, bridge } = run(phone, []);
-  els.copyLog.onclick();
-  assert.strictEqual(bridge.copied, 'LOG');
+  assert.strictEqual(els.copyLog, undefined);
+  bridge.shareLogFile = () => { bridge.sharedFile = true; return true; };
+  els.shareLog.onclick();
+  assert.strictEqual(bridge.sharedFile, true);
 });
 test('update notice: shown only when the event says newer; button starts the in-app update; manual check explains', () => {
   const { win, els, bridge } = run(phone, []);

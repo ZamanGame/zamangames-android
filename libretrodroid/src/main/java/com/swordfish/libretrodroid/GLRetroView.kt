@@ -55,6 +55,17 @@ class GLRetroView(
 
     fun audioStats(): String = LibretroDroid.getAudioStats()
     fun emuFrames(): Long = LibretroDroid.getEmuFrames()
+    fun videoStats(): String = LibretroDroid.getVideoStats()
+
+    /**
+     * Called when the player is being left for good. Stops stepping and pauses the core immediately, so the
+     * lifecycle pause below does not have to wait for a GL thread that is busy inside retro_run().
+     * This only ever runs while the session is ending, so it cannot change what the game draws.
+     */
+    fun pauseForExit() {
+        isEmulationReady = false
+        try { LibretroDroid.pause() } catch (e: Throwable) { }
+    }
 
     var frameSpeed: Int by Delegates.observable(1) { _, _, value ->
         LibretroDroid.setFrameSpeed(value)
@@ -77,7 +88,7 @@ class GLRetroView(
     private val openGLESVersion: Int
 
     private var isGameLoaded = false
-    private var isEmulationReady = false
+    @Volatile private var isEmulationReady = false
     private var isAborted = false
 
     private val retroGLEventsSubject = MutableSharedFlow<GLRetroEvents>(1)

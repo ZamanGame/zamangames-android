@@ -116,6 +116,9 @@ public class LibretroDroid {
     public static native String getAudioStats();
 
     public static native long getEmuFrames();
+    public static native String getVideoStats();
+    public static native String getPhaseStats();
+    public static native String getPhaseStatsB();
     public static native void setShaderConfig(GLRetroShader shader);
     public static native void setViewport(float x, float y, float width, float height);
     public static native void setViewportAlignment(int viewportAlignment);

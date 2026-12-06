@@ -19,6 +19,8 @@ final class UpdateCheck {
             if (a == null) return no;
             int code = a.optInt("version_code", 0);
             String url = a.optString("url", "");
+            // Always carry what the manifest says, so "not newer" can be told apart from "manifest not understood" in the log.
+            no.put("code", code).put("name", a.optString("version_name", ""));
             if (code <= currentCode || !url.startsWith(URL_PREFIX) || url.length() > 600) return no;
             return new JSONObject().put("newer", true).put("code", code).put("name", a.optString("version_name", "")).put("url", url)
                 .put("sha256", a.optString("sha256", "").toLowerCase(java.util.Locale.ROOT).matches("[0-9a-f]{64}") ? a.optString("sha256").toLowerCase(java.util.Locale.ROOT) : "")

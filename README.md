@@ -2,7 +2,7 @@
 
 Native Android app (package `com.sanasoftware.zamangames`) with its own launcher and built-in libretro cores (via a patched LibretroDroid). It plays NES, SNES, GBA, GB/GBC, Mega Drive/Master System, PS1, N64, PSP, DS, Dreamcast and Atari 2600 with the cores listed in `LICENSE-NOTICE.md`. The UI is a local WebView in Egyptian Arabic.
 
-What it does: checks the phone and tunes games to it (three graphics levels), shows an FPS counter, full-screen stretch, on-screen pad and bindings, covers, a game catalog, Google sign-in for saves/catalog sync, and in-app updates (manifest from `ZamanGame/zaman-cores` releases). No ROMs, BIOS or firmware are bundled; games and BIOS files belong to the user.
+What it does: checks the phone and tunes games to it (three graphics levels), shows an FPS counter, full-screen stretch, on-screen pad and bindings, covers, a game catalog, Google sign-in for saves/catalog sync, and in-app updates (manifest from `ZamanGame/zamangames-releases` releases). No ROMs, BIOS or firmware are bundled; games and BIOS files belong to the user.
 
 ## Build (local Linux machine, never CI)
     ./build.sh test       # JS tests only

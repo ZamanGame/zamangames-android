@@ -62,7 +62,7 @@ test('planLaunch refusals', () => {
   assert.strictEqual(L.planLaunch({ tier: 'low', game: g, pkg: 'com.retroarch' }).error, 'unsupported_device');
   assert.strictEqual(L.planLaunch({ tier: 'high', game: g, pkg: null }).error, 'no_retroarch');
   assert.strictEqual(L.planLaunch({ tier: 'unsupported', game: { system: 'nes', path: '/x.nes' }, pkg: 'com.retroarch' }).error, 'unsupported_device');
-  assert.strictEqual(L.planLaunch({ tier: 'high', game: { system: 'ps3', path: '/x.iso' }, pkg: 'com.retroarch' }).error, 'unsupported_system');
+  assert.strictEqual(L.planLaunch({ tier: 'high', game: { system: 'xbox', path: '/x.iso' }, pkg: 'com.retroarch' }).error, 'unsupported_system');
 });
 test('Arabic messages exist for every error code', () => {
   for (const c of ['no_retroarch', 'unsupported_device', 'not_found', 'denied', 'launch_failed', 'no_folder', 'list_failed', 'cancelled', 'unmappable_folder', 'folder_denied', 'bad_component']) assert.match(L.messageFor(c), /[\u0600-\u06FF]/);
@@ -78,4 +78,37 @@ test('PSP folder: iso, cso, pbp and chd files are all listed as PSP games; a chd
   assert.deepStrictEqual(r.games.map((g) => g.system).sort(), ['psp', 'psp', 'psp', 'psp']);
   assert.strictEqual(r.unknown.length, 1);
   assert.strictEqual(r.unknown[0].name, 'loose.chd');
+});
+
+test('PS2, GameCube, Wii and Saturn files in their own folders are listed (they were silently dropped before)', () => {
+  const root = '/storage/emulated/0/ZamanGames';
+  const r = L.classify([
+    { name: 'Game A.iso', path: root + '/PS2/Game A.iso' },
+    { name: 'Game B.chd', path: root + '/PS2/Game B.chd' },
+    { name: 'Game C.rvz', path: root + '/GameCube/Game C.rvz' },
+    { name: 'Game D.wbfs', path: root + '/Wii/Game D.wbfs' },
+    { name: 'Game E.chd', path: root + '/Saturn/Game E.chd' }
+  ], root);
+  assert.deepStrictEqual(r.games.map(g => g.system).sort(), ['gc', 'ps2', 'ps2', 'saturn', 'wii']);
+  assert.strictEqual(r.unknown.length, 0);
+});
+test('an iso outside any console folder is asked about (then sniffed), never guessed', () => {
+  const r = L.classify([{ name: 'x.iso', path: '/storage/emulated/0/Download/x.iso' }], '/storage/emulated/0/Download');
+  assert.strictEqual(r.games.length, 0); assert.strictEqual(r.unknown.length, 1);
+});
+test('fallback candidates are at most 3 and come from the file kind and size', () => {
+  const LB = require('../app/src/main/assets/www/features/library.js');
+  assert.deepStrictEqual(LB.candidates('dvd', 8e9), ['wii', 'ps3', 'ps2']);
+  assert.deepStrictEqual(LB.candidates('dvd', 3e9), ['ps2', 'wii', 'ps3']);
+  assert.deepStrictEqual(LB.candidates('dvd', 1.4e9), ['gc', 'psp', 'ps2']);
+  assert.deepStrictEqual(LB.candidates('dvd', 5e8), ['psp', 'ps2', 'gc']);
+  assert.deepStrictEqual(LB.candidates('cd', 6e8), ['psx', 'ps2', 'saturn']);
+  assert.ok(LB.candidates('cd', 9e8).indexOf('psx') < 0);
+  assert.deepStrictEqual(LB.candidates('', 0), []);
+});
+
+test('a PS3 iso or pkg in the PS3 folder is listed as PS3 (the folder name was not a known alias)', () => {
+  const root2 = '/storage/emulated/0/ZamanGames';
+  const r = L.classify([{ name: 'G.iso', path: root2 + '/PS3/G.iso' }, { name: 'H.pkg', path: root2 + '/PS3/H.pkg' }], root2);
+  assert.deepStrictEqual(r.games.map(g => g.system), ['ps3', 'ps3']);
 });

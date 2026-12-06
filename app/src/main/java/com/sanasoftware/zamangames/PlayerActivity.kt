@@ -35,6 +35,7 @@ import java.io.FileOutputStream
  */
 class PlayerActivity : ComponentActivity() {
     companion object {
+        var playerGeneration = 0
         const val X_TREE = "tree"; const val X_PATH = "path"; const val X_CORE = "core"; const val X_SYS = "sys"; const val X_NAME = "name"
         fun docIdOf(path: String): String? {
             if (path.startsWith("/storage/emulated/0/")) return "primary:" + path.substring(20)
@@ -48,14 +49,38 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var holder: ShapeHolder
     private var retro: GLRetroView? = null
     private var pad: GamePadView? = null
+    private var activeActionMode: android.view.ActionMode? = null
     private var menu: View? = null
     private var menuBtn: TextView? = null
     private var status: TextView? = null
+    private var prepBar: android.widget.ProgressBar? = null
+    @Volatile private var failMsg: String? = null
+    private fun prepProgress(done: Long, total: Long) {
+        runOnUiThread {
+            if (status == null) return@runOnUiThread
+            val mb = { b: Long -> (b / 1048576).toString() }
+            if (total > 0) {
+                val pct = (done * 100 / total).toInt()
+                status?.text = "بنجهّز اللعبة... $pct%\n${mb(done)} من ${mb(total)} ميجا\nأول مرة بس بياخد وقت، الألعاب الكبيرة (زي PS2) ممكن تاخد كام دقيقة."
+                prepBar?.let { it.isIndeterminate = false; it.progress = (done * 1000 / total).toInt() }
+            } else status?.text = "بنجهّز اللعبة... ${mb(done)} ميجا"
+        }
+    }
+    private var myGeneration = 0
+    private var restartingPlayer = false
+    private val statsWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var srmFile: File? = null
     private var shape = "full"
     private var sys = ""
     private var gameKey = ""
     private var autoReady = false
+    private var bgJob: Runnable? = null
+    private val uiH = android.os.Handler(android.os.Looper.getMainLooper())
+    private var diagSent = false
+    private val fpsSamples = ArrayList<Int>()
+    private val audioFill = ArrayList<Int>()
+    private var userPickedHigh = false
+    private val startedMs = android.os.SystemClock.elapsedRealtime()
     @Volatile private var loading = true
 
     private var quality = "balanced"
@@ -80,9 +105,14 @@ class PlayerActivity : ComponentActivity() {
         "dc" -> { // the bundled core is Flycast with the old "reicast_" option prefix (checked in the .so); the "flycast_" key is kept in case a newer core is swapped in
             val r = if (q == "high") "1280x960" else "640x480"   // SD and balanced = the console's own 640x480 (conservative for weak phones), HD = 2x
             arrayOf(Variable("reicast_internal_resolution", r), Variable("flycast_internal_resolution", r)) }
+        // PS2 (Play!). Option names/values from the core's main_libretro.cpp. Native 1x unless the user picked HD on purpose: the automatic pick must not push a mid-range GPU to 2x.
+        "ps2" -> arrayOf(Variable("play_res_multi", if (q == "high" && step == 0 && userPickedHigh) "2x" else "1x"),
+            Variable("play_presentation_mode", "Fit Screen"), Variable("play_ee_speed", "100%"))
+        // Saturn (Yabause): built-in HLE BIOS, so no BIOS file is ever needed from the user (option seen in the core's own strings: "Force HLE BIOS" disabled|enabled)
+        "saturn" -> arrayOf(Variable("yabause_force_hle_bios", "enabled"))
         "n64" -> arrayOf(Variable("mupen64plus-43screensize", when (q) { "low" -> "320x240"; "high" -> "960x720"; else -> "640x480" }))
         "psx" -> arrayOf(Variable("pcsx_rearmed_neon_enhancement_enable", if (q == "high") "enabled" else "disabled"),
-            Variable("pcsx_rearmed_pad1type", if (GamePadView.modeOf(getSharedPreferences("zaman", MODE_PRIVATE), "psx") != "dpad") "analog" else "standard"))
+            Variable("pcsx_rearmed_pad1type", if (GamePadView.modeOf(PlayerPrefs.get(this@PlayerActivity), "psx") != "dpad") "analog" else "standard"))
         else -> arrayOf()
     }
 
@@ -106,20 +136,36 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    override fun finish() {
+        try { ZgLog.w("player", "finish() from " + Throwable().stackTrace.drop(1).take(5).joinToString(" < ") { it.methodName + ":" + it.lineNumber }) } catch (e: Throwable) { }
+        // Stop the emulator before the window goes away: otherwise the pause that follows waits on a GL thread
+        // that is in the middle of a frame (that wait is the 4-8 s UI stall seen in the logs).
+        try { retro?.pauseForExit() } catch (e: Throwable) { }
+        super.finish()
+    }
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        playerGeneration++; myGeneration = playerGeneration
+        try { ZgLog.w("player", "build vc=" + packageManager.getPackageInfo(packageName, 0).longVersionCode) } catch (e: Throwable) { }
         // the player runs in its own process (:player): a WebView there needs its own data directory, otherwise creating one throws (that made the new menu silently fall back to the old one)
         try { android.webkit.WebView.setDataDirectorySuffix("player") } catch (e: Throwable) { }
         ZgLog.init(this)
+        PlayerPrefs.initialize(this, intent.getStringExtra("player_defaults"))
+        SettingsOps.verify(this, PlayerPrefs.get(this))
+        try { Diag.noteGame(this, intent.getStringExtra(X_CORE) ?: "", intent.getStringExtra(X_SYS) ?: "", intent.getStringExtra(X_PATH) ?: "") } catch (e: Throwable) { }
+        PlayFix.recordCrashes(this)
+        PlayFix.armCrumbs(this)
         ZgLog.w("player", "onCreate sys=" + intent.getStringExtra(X_SYS) + " core=" + intent.getStringExtra(X_CORE))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
-        applyOrientation()
         hideBars()
         shape = "full"   // m40: picture shape is automatic per console (nativeRatio), the old saved choice is ignored
         sys = intent.getStringExtra(X_SYS) ?: ""
         gameKey = Integer.toHexString((intent.getStringExtra(X_PATH) ?: "").hashCode())
-        GamePadView.gameMode = getSharedPreferences("zaman", MODE_PRIVATE).getString("gmode_$gameKey", null)
+        GamePadView.gameMode = PlayerPrefs.get(this@PlayerActivity).getString("gmode_$gameKey", null)
+        ZgLog.w("settings", "launch store=" + PlayerPrefs.NAME + " game=" + gameKey + " profile_off=" + PlayerPrefs.get(this).getBoolean("noprof_$gameKey", false) + " batt=" + PlayerPrefs.get(this).getBoolean("batt_$gameKey", false) + " quality=" + PlayerPrefs.get(this).getString("gq_$gameKey", "inherit") + " mode=" + PlayerPrefs.get(this).getString("padmode_$sys", "default"))
+        applyOrientation()   // per game: saved choice, else landscape for every console except DS
         root = FrameLayout(this); root.setBackgroundColor(Color.BLACK)
         menuBtn = TextView(this).apply {
             text = "\u2630"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(0xFFE8EDF4.toInt()); setBackgroundColor(0x99141E36.toInt())
@@ -130,6 +176,9 @@ class PlayerActivity : ComponentActivity() {
         val st = TextView(this).apply { text = "بحضّر اللعبة..."; setTextColor(0xFFE8EDF4.toInt()); textSize = 18f; gravity = Gravity.CENTER }
         status = st
         root.addView(st, FrameLayout.LayoutParams(-1, -1))
+        // moving bar under the text while a big game is copied (otherwise the screen looks frozen)
+        prepBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; isIndeterminate = true; visibility = View.VISIBLE }
+        run { val d = resources.displayMetrics.density; root.addView(prepBar, FrameLayout.LayoutParams((260 * d).toInt(), (6 * d).toInt(), Gravity.CENTER).also { it.topMargin = (70 * d).toInt() }) }
         setContentView(root)
         run { val d = resources.displayMetrics.density; root.addView(menuBtn, FrameLayout.LayoutParams((46 * d).toInt(), (40 * d).toInt(), Gravity.TOP or Gravity.LEFT).also { it.setMargins((8 * d).toInt(), (6 * d).toInt(), 0, 0) }) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() { toggleMenu() } })
@@ -137,7 +186,7 @@ class PlayerActivity : ComponentActivity() {
         val tree = Uri.parse(intent.getStringExtra(X_TREE) ?: ""); val path = intent.getStringExtra(X_PATH) ?: ""
         Thread {
             val res = try { prepare(tree, path) } catch (e: Exception) { Log.w("ZamanGames", "prepare failed", e); ZgLog.w("player", "prepare failed", e); null }
-            runOnUiThread { if (res == null) fail("مقدرتش أقرا اللعبة من الفولدر. اتأكد إنها لسه موجودة وجرّب تاني.") else start(res) }
+            runOnUiThread { prepBar?.visibility = View.GONE; if (res == null) fail(failMsg ?: "مقدرتش أقرا اللعبة من الفولدر. اتأكد إنها لسه موجودة وجرّب تاني.") else start(res) }
         }.start()
     }
 
@@ -165,11 +214,23 @@ class PlayerActivity : ComponentActivity() {
         val docId = docIdOf(path) ?: return null
         val name = path.substringAfterLast('/')
         val parentId = docId.substringBeforeLast('/', "")
+        val ext0 = name.substringAfterLast('.', "").lowercase()
+        // big single-file game on shared storage that we can already read: open it where it is, no multi-GB copy
+        if (tree.toString() == "direct" && ext0 != "cue" && ext0 != "m3u") {
+            val f = File("/storage/emulated/0/" + docId.removePrefix("primary:"))
+            if (f.isFile && f.canRead() && f.length() > 256L * 1048576) { ZgLog.w("player", "open in place " + f.length() / 1048576 + " MB"); return f.absolutePath }
+        }
+        fun sizeOf(id: String): Long = try {
+            if (tree.toString() == "direct") File("/storage/emulated/0/" + id.removePrefix("primary:")).length()
+            else contentResolver.query(DocumentsContract.buildDocumentUriUsingTree(tree, id), arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else 0L } ?: 0L
+        } catch (e: Exception) { 0L }
         fun copy(id: String, outName: String): File? {
             val direct = tree.toString() == "direct"
             val u = if (direct) null else DocumentsContract.buildDocumentUriUsingTree(tree, id)
             val out = File(cache, outName)
-            return try { (if (direct) java.io.FileInputStream(File("/storage/emulated/0/" + id.removePrefix("primary:"))) else contentResolver.openInputStream(u!!))?.use { i -> FileOutputStream(out).use { o -> i.copyTo(o, 1 shl 16) } }; out } catch (e: Exception) { Log.w("ZamanGames", "copy $id", e); ZgLog.w("player", "copy failed $id", e); null }
+            val total = sizeOf(id)
+            if (total > 0 && cache.usableSpace < total + 200L * 1048576) { failMsg = "المساحة على الموبايل مش كفاية لتجهيز اللعبة. محتاج حوالي ${(total / 1048576) + 200} ميجا فاضية (المتاح ${cache.usableSpace / 1048576} ميجا). امسح حاجة وجرّب تاني."; ZgLog.w("player", "not enough space"); return null }
+            return try { (if (direct) java.io.FileInputStream(File("/storage/emulated/0/" + id.removePrefix("primary:"))) else contentResolver.openInputStream(u!!))?.use { i -> FileOutputStream(out).use { o -> val buf = ByteArray(1 shl 16); var done = 0L; var last = 0L; var n: Int; while (i.read(buf).also { n = it } > 0) { o.write(buf, 0, n); done += n; val now = System.currentTimeMillis(); if (now - last > 300) { last = now; prepProgress(done, total) } } } }; out } catch (e: Exception) { Log.w("ZamanGames", "copy $id", e); ZgLog.w("player", "copy failed $id", e); null }
         }
         val main = copy(docId, name) ?: return null
         val ext = name.substringAfterLast('.', "").lowercase()
@@ -195,7 +256,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** PPSSPP needs its own resource files (graphics atlas, fonts, shaders, per-game compat flags) in system/PPSSPP. Without them the game stays on a grey loading picture (docs.libretro.com/library/ppsspp). They are PPSSPP's open-source assets, not BIOS or firmware. */
     private fun ensurePspAssets() {
-        val sp = getSharedPreferences("zaman", MODE_PRIVATE)
+        val sp = PlayerPrefs.get(this@PlayerActivity)
         val dest = File(File(filesDir, "system"), "PPSSPP")
         if (sp.getInt("psp_assets_ver", 0) >= 1 && File(dest, "ppge_atlas.zim").exists()) return
         fun copy(path: String, out: File) {
@@ -214,21 +275,47 @@ class PlayerActivity : ComponentActivity() {
         if (!File(corePath).exists()) { ZgLog.w("player", "core missing $corePath"); fail("الـ Core ($core) مش جوه التطبيق."); return }
         ZgLog.w("player", "start core=$corePath exists=" + File(corePath).exists() + " game=$gamePath size=" + File(gamePath).length() + " shape=$shape")
         // m40 automatic graphics fallback: a run that never produced a frame, or died, makes the next run use a safer profile; it is remembered per game.
-        val gsp = getSharedPreferences("zaman", MODE_PRIVATE)
+        val gsp = PlayerPrefs.get(this@PlayerActivity)
         gfxStep = gsp.getInt("gfxstep_$gameKey", 0)
-        if (gsp.getBoolean("gfxrun_$gameKey", false) && !intent.getBooleanExtra("gfxretry", false) && CoreStore.isDownloaded(this, corePath)) { CoreStore.markBad(this, corePath); gsp.edit().putBoolean("gfxrun_$gameKey", false).apply(); ZgLog.w("cores", "downloaded core did not finish a run, falling back to the bundled one"); finish(); startActivity(intent); return }
-        if (gsp.getBoolean("gfxrun_$gameKey", false) && !intent.getBooleanExtra("gfxretry", false)) { gfxStep = minOf(gfxStep + 1, 2); gsp.edit().putInt("gfxstep_$gameKey", gfxStep).apply(); ZgLog.w("gfx", "previous run did not finish cleanly: step -> $gfxStep") }
+        if (core != "play" && gsp.getBoolean("gfxrun_$gameKey", false) && !intent.getBooleanExtra("gfxretry", false) && CoreStore.isDownloaded(this, corePath)) {   // never for Play!: it has no bundled copy to fall back to, and its exit ends in a signal
+             CoreStore.markBad(this, corePath); gsp.edit().putBoolean("gfxrun_$gameKey", false).apply(); ZgLog.w("cores", "downloaded core did not finish a run, falling back to the bundled one"); restartingPlayer = true; finish(); startActivity(intent); return }
+        if (core != "play" && gsp.getBoolean("gfxrun_$gameKey", false) && !intent.getBooleanExtra("gfxretry", false)) { gfxStep = minOf(gfxStep + 1, 2); gsp.edit().putInt("gfxstep_$gameKey", gfxStep).apply(); ZgLog.w("gfx", "previous run did not finish cleanly: step -> $gfxStep") }
         gsp.edit().putBoolean("gfxrun_$gameKey", true).apply()
+        // Play! (PS2) builds its files folder from the EXTERNAL_STORAGE variable at init; a missing one can crash it right at start, so always give it a writable app folder
+        if (core == "play") {
+            // Play! builds its files folder from EXTERNAL_STORAGE ("Play Data Files" inside it) and needs the JavaVM set (PlayFix); without it the PS2 thread crashed right after start
+            try { val home = File(filesDir, "play-home").also { it.mkdirs() }; File(home, "Play Data Files").mkdirs(); val old = System.getenv("EXTERNAL_STORAGE"); android.system.Os.setenv("EXTERNAL_STORAGE", home.absolutePath, true); ZgLog.w("player", "EXTERNAL_STORAGE was=" + old + " now=" + home.absolutePath) } catch (e: Throwable) { ZgLog.w("player", "setenv failed", e) }
+            ZgLog.w("player", "playfix result=" + PlayFix.apply(corePath))
+            ZgLog.w("player", "gpu check for Play!: " + GlInfo.logForPlay(this))
+        }
         val data = GLRetroViewData(this).apply {
             coreFilePath = corePath
             gameFilePath = gamePath
             systemDirectory = File(filesDir, "system").also { it.mkdirs() }.absolutePath      // no BIOS is bundled or downloaded
             savesDirectory = File(filesDir, "saves").also { it.mkdirs() }.absolutePath
             viewportAlignment = alignFor(shape)
-            val spq = getSharedPreferences("zaman", MODE_PRIVATE)
+            val spq = PlayerPrefs.get(this@PlayerActivity)
             val q = if (spq.getBoolean("batt_$gameKey", spq.getBoolean("battDefault", false))) "low" else (spq.getString("gq_$gameKey", null) ?: spq.getString("quality", null) ?: Bridge.autoQuality(this@PlayerActivity))
             quality = q
-            val vars = qualityVariables(sys, if (gfxStep >= 1 && sys != "psp") "low" else q, gfxStep)
+            userPickedHigh = (spq.getString("gq_$gameKey", null) ?: spq.getString("quality", null)) == "high" && !spq.getBoolean("batt_$gameKey", spq.getBoolean("battDefault", false))
+            var vars = qualityVariables(sys, if (gfxStep >= 1 && sys != "psp") "low" else q, gfxStep)
+            try {
+                val hit = GameProfiles.find(this@PlayerActivity, sys, File(gamePath).name, spq.getBoolean("noprof_$gameKey", false))
+                if (hit != null) {
+                    vars = vars.filter { v -> !hit.options.containsKey(v.key) }.toTypedArray() + hit.options.map { Variable(it.key, it.value) }.toTypedArray()
+                    ZgLog.w("profile", "profile.applied id=" + hit.id + " evidence=" + hit.evidence + " options=" + hit.options)
+                }
+            } catch (e: Throwable) { ZgLog.w("profile", "apply failed", e) }
+            if (sys == "ps2") {
+                vars += Variable("play_audio_queue", if(spq.getBoolean("ps2AudioQueue", true)) "enabled" else "disabled")
+                vars += Variable("play_bounded_wait", if(spq.getBoolean("ps2BoundedWait", true)) "enabled" else "disabled")
+                // Experimental EE speed: only what the user chose for THIS game. No value saved = 100% (the profile and default stay as they are). Never automatic.
+                val eeUser = spq.getString("ee_$gameKey", null)
+                if (eeUser != null && eeUser in setOf("100%", "85%", "70%", "55%")) {
+                    vars = vars.filter { it.key != "play_ee_speed" }.toTypedArray() + Variable("play_ee_speed", eeUser)
+                    ZgLog.w("eespeed", "user setting for this game: play_ee_speed=$eeUser (experimental, set from the game menu)")
+                }
+            }
             variables = vars
             val gf = (spq.getString("gf_$gameKey", "") ?: "").ifEmpty { spq.getString("filter", "auto") ?: "auto" }.let { if (it == "auto") "" else it }
             shader = if (gf == "sharp") ShaderConfig.Sharp else if (gf == "off") ShaderConfig.Default
@@ -237,7 +324,7 @@ class PlayerActivity : ComponentActivity() {
             preferLowLatencyAudio = false     // bigger audio buffer: low-latency mode cuts out when the phone cannot keep a steady frame pace
         }
         srmFile = File(File(filesDir, "sram").also { it.mkdirs() }, Integer.toHexString((intent.getStringExtra(X_PATH) ?: "").hashCode()) + ".srm")
-        srmFile?.takeIf { it.exists() && it.length() > 0 }?.let { data.saveRAMState = it.readBytes() }
+        srmFile?.let { sf -> val bak = File(sf.path + ".bak"); val src = listOf(sf, bak).firstOrNull { it.isFile && it.length() > 0 && runCatching { it.readBytes(); true }.getOrDefault(false) }; src?.let { data.saveRAMState = it.readBytes() } }   // main file, else the previous good copy
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC     // volume keys change game sound
         val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
         val vol = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
@@ -247,15 +334,48 @@ class PlayerActivity : ComponentActivity() {
         v.audioEnabled = true
         val h = android.os.Handler(android.os.Looper.getMainLooper())
         var n = 0
+        var lastCb = 0L; var lastUn = 0L
+        var lastF = 0L; var lastTm = android.os.SystemClock.elapsedRealtime(); var pausedLogged = false
         val tick = object : Runnable { override fun run() {
             if (isDestroyed) return
-            try { ZgLog.w("audio", "t=" + (++n * 5) + "s " + v.audioStats()) } catch (e: Throwable) { }
-            if (n < 24) h.postDelayed(this, 5000)     // first 2 minutes only: enough to see underruns, small log
+            if (sys == "ps2") { val ph = com.swordfish.libretrodroid.LibretroDroid.getPhaseStats(); if (ph.isNotEmpty()) ZgLog.w("phase", ph.trim()); val phb = com.swordfish.libretrodroid.LibretroDroid.getPhaseStatsB(); if (phb.isNotEmpty()) ZgLog.w("phase", phb.trim()) }
+            var fillTxt = ""; if (n % 3 == 0) try { statsWorker.execute { try { ZgLog.w("device", MemInfoLine.get(this@PlayerActivity)); ZgLog.w("threads", ThreadProbe.threadLine()); ZgLog.w("threads", ThreadProbe.coreLine()) } catch (e: Throwable) { } } } catch (e: Throwable) { }
+            try {
+                val st = v.audioStats(); ZgLog.w("audio", "t=" + (++n * 5) + "s " + st)
+                val m = Regex("callbacks=(\\d+) underruns=(\\d+)").find(st)
+                if (m != null) {
+                    val cb = m.groupValues[1].toLong(); val un = m.groupValues[2].toLong()
+                    if (cb > lastCb) { val fill = Math.round(100f * (1f - (un - lastUn).toFloat() / (cb - lastCb))); fillTxt = " audio_fill=$fill%"; if (n >= 7) audioFill.add(fill) }
+                    lastCb = cb; lastUn = un
+                }
+            } catch (e: Throwable) { }
+            // emulated frames per second over this window, so a game that runs slower than the console shows up in the log with its real speed
+            try { val nowT = android.os.SystemClock.elapsedRealtime(); val f = v.emuFrames(); if (nowT > lastTm) { val efps = Math.round((f - lastF) * 10000f / (nowT - lastTm)) / 10f; if (n >= 2) fpsSamples.add(Math.round(efps)); val live = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED); if (live) { pausedLogged = false; ZgLog.w("speed", "sys=$sys t=" + (n * 5) + "s emu_fps=" + efps + " menu=" + (menu != null) + fillTxt + " " + v.videoStats()) } else if (!pausedLogged) { pausedLogged = true; ZgLog.w("speed", "paused sys=$sys t=" + (n * 5) + "s the app is in the background, counters are not advancing, so no fps is reported here") } }; lastF = f; lastTm = nowT } catch (e: Throwable) { }
+            if (n < 120) h.postDelayed(this, 5000)     // first 2 minutes only: enough to see underruns, small log
         } }
         h.postDelayed(tick, 3000)
+        // Watchdog: if the UI thread does not answer for 3 s, log where it is stuck (this is what an ANR dialog looks like from the inside)
+        run {
+            val mainT = android.os.Looper.getMainLooper().thread
+            val alive = java.util.concurrent.atomic.AtomicLong(android.os.SystemClock.elapsedRealtime())
+            val beat = object : Runnable { override fun run() { if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) alive.set(android.os.SystemClock.elapsedRealtime()); if (!isDestroyed) h.postDelayed(this, 500) } }
+            h.post(beat)
+            val th = Thread({
+                var logged = 0L
+                while (!isDestroyed) {
+                    try { Thread.sleep(1000) } catch (e: InterruptedException) { break }
+                    if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) { logged = 0L; continue }   // background freeze is not an ANR
+                    val blocked = android.os.SystemClock.elapsedRealtime() - alive.get()
+                    if (blocked >= 3000 && blocked - logged >= 4000) {
+                        logged = blocked
+                        ZgLog.w("ANR-watch", "UI thread blocked " + blocked / 1000 + "s while resumed, sys=$sys; stack: " + mainT.stackTrace.take(14).joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber })
+                    } else if (blocked < 1500) logged = 0L
+                }
+            }, "zg-watchdog"); th.isDaemon = true; th.start()
+        }
         // Stability hint: if the game runs under about 42 fps for 12 s on balanced/high, suggest a lower level once.
         run {
-            var last0 = 0L; var lastT0 = android.os.SystemClock.elapsedRealtime(); var slow = 0; var told = false
+            var last0 = 0L; var lastT0 = android.os.SystemClock.elapsedRealtime(); val t00 = lastT0; var slow = 0; var told = false
             val mon = object : Runnable { override fun run() {
                 if (isDestroyed) return
                 val now = android.os.SystemClock.elapsedRealtime(); val f = v.emuFrames()
@@ -263,7 +383,7 @@ class PlayerActivity : ComponentActivity() {
                 last0 = f; lastT0 = now
                 val target = if (sys == "n64" || sys == "nds") 0f else 42f   // N64/DS games often run at 30 fps by design: not judged. PAL games run at 50 fps: 42 is safe
                 if (menu == null && fps < target) slow++ else slow = 0
-                if (slow >= 12 && !told && quality != "low") {
+                if (slow >= 12 && !told && quality != "low" && now - t00 > 60000) {   // not during warm-up
                     told = true; ZgLog.w("quality", "slow fps=" + fps)
                     android.widget.Toast.makeText(this@PlayerActivity, "اللعبة بطيئة. جرّب مستوى رسومات أقل من الإعدادات.", android.widget.Toast.LENGTH_LONG).show()
                 }
@@ -271,22 +391,32 @@ class PlayerActivity : ComponentActivity() {
             } }
             h.postDelayed(mon, 5000)
         }
-        // FPS counter (emulated frames per second). Off by default; corner and on/off come from the launcher settings.
-        val sp = getSharedPreferences("zaman", MODE_PRIVATE)
-        if (sp.getBoolean("showFps", false)) {
+        // The existing FPS setting also controls the detailed PS2 panel, live.
+        val sp = PlayerPrefs.get(this@PlayerActivity)
+        val tv = TextView(this).apply { setTextColor(0xFF9BE37A.toInt()); setBackgroundColor(0xAA000000.toInt()); textSize = 12f; setPadding(12, 6, 12, 6) }
+        root.addView(tv, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).also { it.setMargins(24, 70, 24, 24) })
+        var phasePrevious=""; var phaseChanged=android.os.SystemClock.elapsedRealtime()
+        var last = v.emuFrames(); var lastT = android.os.SystemClock.elapsedRealtime()
+        val fpsTick = object : Runnable { override fun run() {
+            if (isDestroyed) return
+            val enabled = sp.getBoolean("showPerf", sp.getBoolean("showFps", false))
+            tv.visibility = if (enabled) View.VISIBLE else View.GONE
             val corner = sp.getString("fpsCorner", "tr") ?: "tr"
-            val tv = TextView(this).apply { setTextColor(0xFF9BE37A.toInt()); setBackgroundColor(0x88000000.toInt()); textSize = 12f; setPadding(12, 4, 12, 4); text = "-- FPS" }
-            val g = (if (corner.startsWith("t")) Gravity.TOP else Gravity.BOTTOM) or (if (corner.endsWith("l")) Gravity.START else Gravity.END)
-            root.addView(tv, FrameLayout.LayoutParams(-2, -2, g).also { it.setMargins(24, 24, 24, 24) })
-            var last = 0L; var lastT = android.os.SystemClock.elapsedRealtime()
-            val fpsTick = object : Runnable { override fun run() {
-                if (isDestroyed) return
+            (tv.layoutParams as FrameLayout.LayoutParams).also { it.gravity = (if(corner.startsWith("t")) Gravity.TOP else Gravity.BOTTOM) or (if(corner.endsWith("l")) Gravity.START else Gravity.END); tv.layoutParams=it }
+            if(enabled) try { statsWorker.execute { try {
                 val now = android.os.SystemClock.elapsedRealtime(); val f = v.emuFrames()
-                if (now > lastT) tv.text = Math.round((f - last) * 1000f / (now - lastT)).toString() + " FPS"
-                last = f; lastT = now; h.postDelayed(this, 1000)
-            } }
-            h.postDelayed(fpsTick, 1000)
-        }
+                if(now > lastT) {
+                    val fps = Math.round((f-last)*1000f/(now-lastT))
+                    val phase = if(sys == "ps2") com.swordfish.libretrodroid.LibretroDroid.getPhaseStats() else ""
+                    if(phase != phasePrevious) { phasePrevious=phase; phaseChanged=now }
+                    val txt = "$fps run/s" + if(sys == "ps2") "\n" + PhaseStats.display(phase) + "\nعمر القياس: " + ((now-phaseChanged)/1000) + "s" else " FPS"
+                    runOnUiThread { try { tv.text = txt } catch (e: Throwable) { } }
+                }
+                last=f; lastT=now
+            } catch (e: Throwable) { } } } catch (e: Throwable) { }
+            h.postDelayed(this,1000)
+        } }
+        h.post(fpsTick)
         lifecycle.addObserver(v)
         retro = v
         holder.addView(v, ViewGroup.LayoutParams(-1, -1))
@@ -299,7 +429,7 @@ class PlayerActivity : ComponentActivity() {
         root.addView(p, FrameLayout.LayoutParams(-1, -1))
         p.post { applyShape() }
         menuBtn?.bringToFront()
-        padMap = PadBindings.parse(getSharedPreferences("zaman", MODE_PRIVATE).getString("padmap_$sys", ""))
+        padMap = PadBindings.parse(PlayerPrefs.get(this@PlayerActivity).getString("padmap_$sys", ""))
         (getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager).registerInputDeviceListener(deviceListener, null)
         updatePadVisibility(false)
         status?.let { root.removeView(it) }; status = null
@@ -340,17 +470,28 @@ class PlayerActivity : ComponentActivity() {
         if (::holder.isInitialized) { applyShape(); hideBars() }
     }
 
-    private fun orientPref() = getSharedPreferences("zaman", MODE_PRIVATE).getString("orient", "auto") ?: "auto"
+    /** Per-game choice first. Otherwise landscape (the consoles we run are all landscape, DS is the exception), unless the old global choice was portrait. */
+    private fun orientPref(): String {
+        val sp = PlayerPrefs.get(this@PlayerActivity)
+        sp.getString("orient_$gameKey", null)?.let { if (it == "auto" || it == "land" || it == "port") return it }
+        if (sp.getString("orient", "auto") == "port") return "port"
+        return if (sys == "nds") "auto" else "land"
+    }
     private fun applyOrientation() {
         requestedOrientation = when (orientPref()) {
             "port" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
-            "land" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+            "land" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE   // opens landscape even when the phone's auto-rotate is off
             else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         }
     }
-    private fun orientName(o: String) = when (o) { "port" -> "طولي"; "land" -> "عرضي"; else -> "تلقائي" }
 
-    private fun pictureShape() = getSharedPreferences("zaman", MODE_PRIVATE).getString("pictureShape", "fill") ?: "fill"
+    /** Landscape: tell the on-screen controls how much of each side the display cutout takes, so no button sits under the notch. The picture still fills the whole screen. */
+    private fun applySafe() {
+        val dc = if (android.os.Build.VERSION.SDK_INT >= 28) window.decorView.rootWindowInsets?.displayCutout else null
+        pad?.setSafe(dc?.safeInsetLeft ?: 0, dc?.safeInsetRight ?: 0)
+    }
+
+    private fun pictureShape() = PlayerPrefs.get(this@PlayerActivity).getString("pictureShape", "fill") ?: "fill"
 
     private fun applyShape() {
         val dm = resources.displayMetrics
@@ -364,17 +505,17 @@ class PlayerActivity : ComponentActivity() {
         holder.bottomReserve = if (portrait) (pad?.let { p2 -> if (p2.height > 0) (p2.height - p2.controlsTop()).toInt() + (8 * dm.density).toInt() else 0 } ?: 0) else 0
         retro?.viewportAlignment = if (fill || r > 0f) ViewportAlignment.STRETCH else ViewportAlignment.CENTER
         holder.requestLayout()
+        applySafe()
     }
 
     // ---- physical gamepad ----
     private var padMap: Map<Int, Int> = emptyMap()
     private var captureFor = -1
-    private var capturePanel: TextView? = null
     private var padConnected = false
     private var editPanel: View? = null
     private var lastHx = 0f; private var lastHy = 0f
     private var trigL = false; private var trigR = false
-    private val analogSys get() = sys == "n64" || sys == "dc"
+    private val analogSys get() = sys == "n64" || sys == "dc" || sys == "ps2" || sys == "psp"
 
     private fun isPadDevice(d: android.view.InputDevice?): Boolean {
         if (d == null || d.isVirtual) return false
@@ -410,13 +551,13 @@ class PlayerActivity : ComponentActivity() {
     private fun escalateGfx(reason: String): Boolean {
         if (gfxRestarted || gfxStep >= 2) return false
         gfxRestarted = true
-        val sp = getSharedPreferences("zaman", MODE_PRIVATE)
+        val sp = PlayerPrefs.get(this@PlayerActivity)
         val next = gfxStep + 1
         sp.edit().putInt("gfxstep_$gameKey", next).putBoolean("gfxrun_$gameKey", false).apply()
         ZgLog.w("gfx", "$reason: step $gfxStep -> $next, reopening")
         android.widget.Toast.makeText(this, "الصورة مش تمام، بغيّر إعدادات الرسم لوحدي...", android.widget.Toast.LENGTH_LONG).show()
         val i = Intent(intent).putExtra("gfxretry", true)
-        finish(); startActivity(i)
+        restartingPlayer = true; finish(); startActivity(i)
         return true
     }
 
@@ -429,7 +570,7 @@ class PlayerActivity : ComponentActivity() {
         if (captureFor != -1) {
             if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
                 val m = padMap.toMutableMap(); PadBindings.bind(m, code, captureFor); padMap = m
-                getSharedPreferences("zaman", MODE_PRIVATE).edit().putString("padmap_$sys", PadBindings.format(m)).apply()
+                PlayerPrefs.get(this@PlayerActivity).edit().putString("padmap_$sys", PadBindings.format(m)).commit(); SettingsOps.record(this@PlayerActivity, PlayerPrefs.get(this@PlayerActivity), sys, "padmap", PadBindings.format(m), true, "pad_bind")
                 ZgLog.w("pad", "bind " + KeyEvent.keyCodeToString(code) + " -> " + KeyEvent.keyCodeToString(captureFor))
                 captureFor = -1; showBindings()
             }
@@ -499,7 +640,7 @@ class PlayerActivity : ComponentActivity() {
         col.addView(android.widget.ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
         Button(this).apply {
             text = "رجّع الافتراضي"; setTextColor(0xFFE8EDF4.toInt()); setBackgroundColor(0xFF141E36.toInt()); isAllCaps = false
-            setOnClickListener { padMap = emptyMap(); captureFor = -1; getSharedPreferences("zaman", MODE_PRIVATE).edit().remove("padmap_$sys").apply(); showBindings() }
+            setOnClickListener { padMap = emptyMap(); captureFor = -1; PlayerPrefs.get(this@PlayerActivity).edit().remove("padmap_$sys").commit(); SettingsOps.record(this@PlayerActivity, PlayerPrefs.get(this@PlayerActivity), sys, "padmap", "<reset>", true, "pad_bind"); showBindings() }
             col.addView(this, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = 8 })
         }
         Button(this).apply {
@@ -591,78 +732,17 @@ class PlayerActivity : ComponentActivity() {
         openMain()
     }
 
-    /** Tab look from the approved design: no box, a thin line under the chosen tab. */
-    private fun tabUnderline(sel: Boolean): android.graphics.drawable.Drawable {
-        val d = resources.displayMetrics.density
-        val base = android.graphics.drawable.GradientDrawable().also { it.setColor(0x00000000) }
-        val line = android.graphics.drawable.GradientDrawable().also { it.setColor(if (sel) 0xFF7FB0FF.toInt() else 0x1AFFFFFF) }
-        val l = android.graphics.drawable.LayerDrawable(arrayOf(base, line))
-        l.setLayerGravity(1, Gravity.BOTTOM); l.setLayerHeight(1, (if (sel) 3 * d else 1 * d).toInt().coerceAtLeast(1))
-        return l
-    }
 
     private fun View.bgR(c: Int) { val d = resources.displayMetrics.density; background = android.graphics.drawable.GradientDrawable().also { it.setColor(c); it.cornerRadius = 14 * d } }
 
-    /** One clean panel: a title, then big buttons. [items] are (label, action); an action gets the button so it can change its own text. */
-    private fun panel(title: String, items: List<Pair<String, (Button) -> Unit>>, extra: ((LinearLayout) -> Unit)? = null) {
-        closeMenu()
-        val d = resources.displayMetrics.density
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding((20 * d).toInt(), ((if (isLand()) 10 else 18) * d).toInt(), (20 * d).toInt(), ((if (isLand()) 10 else 18) * d).toInt()); background = android.graphics.drawable.GradientDrawable().also { g -> g.setColor(0xF20A1020.toInt()); g.cornerRadius = 24 * d; g.setStroke((1 * d).toInt().coerceAtLeast(1), 0x1AFFFFFF) } }
-        TextView(this).apply { text = title; setTextColor(0xFF7FB0FF.toInt()); textSize = 20f; gravity = Gravity.CENTER; col.addView(this, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = (6 * d).toInt() }) }
-        for ((label, act) in items) Button(this).apply {
-            text = label; setTextColor(0xFFE8EDF4.toInt()); bgR(0xFF141E36.toInt()); textSize = 17f; isAllCaps = false
-            minHeight = (52 * d).toInt(); setOnClickListener { act(this) }
-            col.addView(this, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = (10 * d).toInt() })
-        }
-        extra?.invoke(col)
-        val wrap = LinearLayout(this).apply { gravity = Gravity.CENTER_HORIZONTAL; addView(col, LinearLayout.LayoutParams(minOf((resources.displayMetrics.widthPixels - 48 * d).toInt(), (420 * d).toInt()), -2)) }
-        val sv = android.widget.ScrollView(this).apply { setBackgroundColor(0xCC050810.toInt()); isFillViewport = true; clipToPadding = false; setPadding(0, (46 * d).toInt(), 0, (20 * d).toInt()); addView(wrap, ViewGroup.LayoutParams(-1, -2)) }
-        menu = sv
-        sv.alpha = 0f
-        root.addView(sv, FrameLayout.LayoutParams(-1, -1))
-        sv.animate().alpha(1f).setDuration(160).start()
-        menuBtn?.bringToFront()
-    }
 
-    // ---- menu building blocks (m46): one primary button, grouped sections, option rows that always show their current value ----
-    private fun panel2(title: String, build: (LinearLayout) -> Unit) {
-        panel(title, emptyList(), build)
-    }
 
-    private fun section(col: LinearLayout, text: String) {
-        val d = resources.displayMetrics.density
-        TextView(this).apply { this.text = text; setTextColor(0xFF8D9BB8.toInt()); textSize = 13f; gravity = Gravity.RIGHT; layoutDirection = View.LAYOUT_DIRECTION_RTL
-            col.addView(this, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = (18 * d).toInt() }) }
-    }
 
-    private fun isLand() = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
-    private fun bigBtn(col: LinearLayout, text: String, kind: Int = 0, act: () -> Unit) {
-        val d = resources.displayMetrics.density
-        Button(this).apply {
-            this.text = text; isAllCaps = false; textSize = if (kind == 3) 14f else if (isLand()) 16f else 17f; minHeight = ((if (kind == 3) 40 else if (isLand()) 44 else 52) * d).toInt()
-            setTextColor(when (kind) { 2 -> 0xFFFF9A9A.toInt(); 3 -> 0xFF8D9BB8.toInt(); else -> 0xFFFFFFFF.toInt() })
-            bgR(when (kind) { 1 -> 0xFF3B82F6.toInt(); 2 -> 0xFF1A1F2E.toInt(); 3 -> 0x00000000; else -> 0xFF141E36.toInt() })
-            setOnClickListener { act() }
-            col.addView(this, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = (8 * d).toInt() })
-        }
-    }
-
-    /** One setting: its name on the right, its current value on the left. Tapping changes it and the value updates in place. */
-    private fun optRow(col: LinearLayout, label: String, value: String, onTap: (TextView) -> Unit) {
-        val d = resources.displayMetrics.density
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
-            bgR(0xFF141E36.toInt()); setPadding((16 * d).toInt(), 0, (12 * d).toInt(), 0); minimumHeight = (54 * d).toInt() }
-        val l = TextView(this).apply { text = label; setTextColor(0xFFE8EDF4.toInt()); textSize = 16f }
-        val v = TextView(this).apply { text = value; setTextColor(0xFF7FB0FF.toInt()); textSize = 15f; setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding((10 * d).toInt(), (6 * d).toInt(), (10 * d).toInt(), (6 * d).toInt()); bgR(0xFF12356E.toInt()) }
-        row.addView(l, LinearLayout.LayoutParams(0, -2, 1f)); row.addView(v, LinearLayout.LayoutParams(-2, -2))
-        row.setOnClickListener { onTap(v) }
-        col.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = (6 * d).toInt() })
-    }
 
     // ---- m47: first-time hint, screenshot share ----
     private fun showFirstHint() {
-        val sp = getSharedPreferences("zaman", MODE_PRIVATE)
+        val sp = PlayerPrefs.get(this@PlayerActivity)
         if (sp.getBoolean("hint_$gameKey", false)) return
         sp.edit().putBoolean("hint_$gameKey", true).apply()
         val txt = when (sys) {
@@ -697,111 +777,13 @@ class PlayerActivity : ComponentActivity() {
     }
 
     // ---- m48: one sheet with three tabs (اللعبة / الشاشة / التحكم). No duplicates: every function appears once. ----
-    private var menuTab = 0
-    private fun openMain() = openMenu(menuTab)
+    private fun openMain() = openHtmlMenu()
 
-    private fun segRow(col: LinearLayout, label: String, opts: List<Pair<String, String>>, cur: () -> String, onPick: (String) -> Unit) {
-        val d = resources.displayMetrics.density
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; bgR(0xFF141E36.toInt()); setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt()) }
-        box.addView(TextView(this).apply { text = label; setTextColor(0xFFE8EDF4.toInt()); textSize = 16f; gravity = Gravity.START })
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        val btns = ArrayList<Button>()
-        fun refresh() { for (i in btns.indices) btns[i].bgR(if (opts[i].first == cur()) 0xFF3B82F6.toInt() else 0xFF1F2A47.toInt()) }
-        for ((k, t) in opts) {
-            val bt = Button(this).apply { text = t; isAllCaps = false; textSize = 14f; setTextColor(0xFFFFFFFF.toInt()); minHeight = (44 * d).toInt(); minimumHeight = (44 * d).toInt(); setPadding((4 * d).toInt(), 0, (4 * d).toInt(), 0) }
-            bt.setOnClickListener { onPick(k); refresh() }
-            btns.add(bt); row.addView(bt, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = (4 * d).toInt() })
-        }
-        refresh()
-        box.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = (6 * d).toInt() })
-        col.addView(box, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = (8 * d).toInt() })
-    }
 
-    private fun tile(row: LinearLayout, text: String, sub: String, act: () -> Unit) {
-        val d = resources.displayMetrics.density
-        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; bgR(0xFF141E36.toInt()); setPadding((4 * d).toInt(), (12 * d).toInt(), (4 * d).toInt(), (12 * d).toInt()) }
-        t.addView(TextView(this).apply { this.text = text; setTextColor(0xFFFFFFFF.toInt()); textSize = 15f; setTypeface(typeface, android.graphics.Typeface.BOLD); gravity = Gravity.CENTER })
-        t.addView(TextView(this).apply { this.text = sub; setTextColor(0xFF8D9BB8.toInt()); textSize = 11f; gravity = Gravity.CENTER })
-        t.setOnClickListener { act() }
-        row.addView(t, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = (6 * d).toInt() })
-    }
 
-    private fun openMenu(tab: Int) {
-        menuTab = tab
-        val sp = getSharedPreferences("zaman", MODE_PRIVATE)
-        val d = resources.displayMetrics.density
-        panel("ألعاب زمان", emptyList()) { col ->
-            val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-            listOf("اللعبة", "الشاشة", "الدراع").forEachIndexed { i, n ->
-                tabs.addView(Button(this).apply { text = n; isAllCaps = false; textSize = 16f; minHeight = ((if (isLand()) 40 else 46) * d).toInt()
-                    setTextColor(if (i == tab) 0xFFFFFFFF.toInt() else 0xFF8D9BB8.toInt()); setTypeface(typeface, if (i == tab) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-                    background = tabUnderline(i == tab); setOnClickListener { openMenu(i) } },
-                    LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = (4 * d).toInt() })
-            }
-            col.addView(tabs, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = (6 * d).toInt() })
-            bigBtn(col, "كمّل اللعب", 1) { closeMenu() }
-            when (tab) {
-                0 -> {
-                    val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-                    tile(r, "حفظ سريع", "خانة 1") {
-                        val ok = saveState("slot1")
-                        android.widget.Toast.makeText(this, if (ok) "اتحفظت في خانة 1" else "ماقدرتش أحفظ.", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                    tile(r, "الخانات", "احفظ أو ارجع") { openSaves() }
-                    tile(r, "صورة", "شاركها") { shareShot() }
-                    tile(r, "من الأول", "بتأكيد") {
-                        android.app.AlertDialog.Builder(this).setMessage("تبدأ اللعبة من الأول؟ اللي لعبته من غير حفظ هيضيع.").setPositiveButton("أيوه") { _, _ -> retro?.reset(); closeMenu() }.setNegativeButton("لأ", null).show()
-                    }
-                    col.addView(r, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = (10 * d).toInt() })
-                    bigBtn(col, "اخرج للمكتبة (بيحفظ مكانك لوحده)", 2) { finish() }
-                    bigBtn(col, "قايمة جديدة (تجريبي)", 3) { openHtmlMenu() }
-                }
-                1 -> {
-                    segRow(col, "شكل الشاشة", listOf("fill" to "ملء الشاشة", "orig" to "الأصلي", "43" to "4:3"), { pictureShape() }) { v -> sp.edit().putString("pictureShape", v).apply(); applyShape() }
-                    segRow(col, "اتجاه الشاشة", listOf("auto" to "تلقائي", "land" to "عرضي", "port" to "طولي"), { orientPref() }) { v -> sp.edit().putString("orient", v).apply(); applyOrientation() }
-                    segRow(col, "وضوح الصورة", listOf("" to "زي الإعدادات", "low" to "خفيف", "balanced" to "متوسط", "high" to "عالي"), { sp.getString("gq_$gameKey", "") ?: "" }) { v ->
-                        if (v.isEmpty()) sp.edit().remove("gq_$gameKey").apply() else sp.edit().putString("gq_$gameKey", v).apply()
-                        android.widget.Toast.makeText(this, "هتتطبق لما تفتح اللعبة تاني.", android.widget.Toast.LENGTH_LONG).show()
-                    }
-                    segRow(col, "فلتر الشكل", listOf("" to "تلقائي", "off" to "عادي", "sharp" to "حاد"), { sp.getString("gf_$gameKey", "") ?: "" }) { v ->
-                        if (v.isEmpty()) sp.edit().remove("gf_$gameKey").apply() else sp.edit().putString("gf_$gameKey", v).apply()
-                        android.widget.Toast.makeText(this, "هتتطبق لما تفتح اللعبة تاني.", android.widget.Toast.LENGTH_LONG).show()
-                    }
-                    segRow(col, "توفير البطارية", listOf("0" to "مقفول", "1" to "شغّال"), { if (sp.getBoolean("batt_$gameKey", sp.getBoolean("battDefault", false))) "1" else "0" }) { v ->
-                        sp.edit().putBoolean("batt_$gameKey", v == "1").apply()
-                        android.widget.Toast.makeText(this, "هيشتغل لما تفتح اللعبة تاني. بيقلل الرسومات عشان البطارية والسخونة.", android.widget.Toast.LENGTH_LONG).show()
-                    }
-                }
-                else -> {
-                    val modeNames = mapOf("dpad" to "أسهم", "analog" to "عصا", "both" to "أسهم + عصا")
-                    val ms = GamePadView.modes(sys)
-                    val perGame = { sp.getString("gmode_$gameKey", null) != null }
-                    if (ms.size > 1) {
-                        segRow(col, "نوع التحكم", ms.map { it to (modeNames[it] ?: it) }, { pad?.currentMode ?: ms[0] }) { nx ->
-                            if (perGame()) { sp.edit().putString("gmode_$gameKey", nx).apply(); GamePadView.gameMode = nx }
-                            else sp.edit().putString("padmode_$sys", nx).apply()
-                            pad?.setMode(nx)
-                        }
-                        segRow(col, "الاختيار ده يتحفظ", listOf("sys" to "لكل النظام", "game" to "للعبة دي بس"), { if (perGame()) "game" else "sys" }) { v ->
-                            if (v == "sys") { sp.edit().remove("gmode_$gameKey").apply(); GamePadView.gameMode = null; pad?.setMode(GamePadView.modeOf(sp, sys)) }
-                            else { val cur = pad?.currentMode ?: ms[0]; sp.edit().putString("gmode_$gameKey", cur).apply(); GamePadView.gameMode = cur }
-                        }
-                    }
-                    segRow(col, "مكان الأسهم", listOf("l" to "شمال", "r" to "يمين"), { if (pad?.swapped == true) "r" else "l" }) { v -> pad?.let { it.swapped = (v == "r") } }
-                    segRow(col, "الاهتزاز عند اللمس", listOf("1" to "شغّال", "0" to "مقفول"), { if (sp.getBoolean("padHaptics", true)) "1" else "0" }) { v -> sp.edit().putBoolean("padHaptics", v == "1").apply() }
-                    bigBtn(col, "عدّل الأزرار (حرّك، كبّر، اخفي)") { startEdit() }
-                    bigBtn(col, "ظبّط أزرار الجويستيك الخارجي") { showBindings() }
-                }
-            }
-        }
-    }
 
-    private fun openSaves() {
-        panel("الخانات", listOf("رجوع" to { _ -> openMenu(0) })) { col ->
-            slotRow(col, "احفظ في خانة", true)
-            slotRow(col, "ارجع لخانة", false)
-        }
-    }
+
+
 
     // ---- saved moments: 4 slots plus an automatic one ----
     private fun stateFile(slot: String) = File(File(File(filesDir, "states"), gameKey).also { it.mkdirs() }, "$slot.state")
@@ -820,8 +802,55 @@ class PlayerActivity : ComponentActivity() {
         return try { v.unserializeState(f.readBytes()) } catch (e: Throwable) { ZgLog.w("state", "load $slot failed", e); false }
     }
 
+    /** Two minutes in the background: write a verified PS2 state so a LOW_MEMORY kill does not lose the session. The core stays alive, so a normal return is still instant. */
+    private fun scheduleBgState() {
+        cancelBgState()
+        val job = Runnable {
+            if (isFinishing || isDestroyed || autoReady.not()) return@Runnable
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@Runnable
+            try { statsWorker.execute { try {
+                if (retro == null) return@execute
+                val ok = saveState("bg")
+                val f = stateFile("bg"); val bytes = if (f.exists()) f.length() else 0L
+                if (ok && bytes > 0) { File(f.path + ".pending").writeText("1"); ZgLog.w("state", "bg state saved while backgrounded bytes=" + bytes) }
+                else { ZgLog.w("state", "bg state save failed, the session is left as it is") }
+            } catch (e: Throwable) { ZgLog.w("state", "bg state save crashed", e) } } } catch (e: Throwable) { }
+        }
+        bgJob = job; uiH.postDelayed(job, 120000)
+    }
+
+    private fun cancelBgState() { bgJob?.let { try { uiH.removeCallbacks(it) } catch (e: Throwable) { } }; bgJob = null }
+
+    /** A restored PS2 state once ran at 0 fps; if no frame moves in 5 s, drop it and start the game normally instead of leaving a frozen picture. */
+    private fun watchRestoreHealth() {
+        val v0 = retro ?: return
+        val f0 = v0.emuFrames()
+        uiH.postDelayed({ try {
+            val moved = (retro?.emuFrames() ?: f0) - f0
+            ZgLog.w("state", "restore health frames_in_5s=" + moved)
+            if (moved <= 0) {
+                ZgLog.w("state", "restored state produced no frames, starting the game cold")
+                try { stateFile("bg").delete() } catch (e: Exception) { }
+                restartingPlayer = true; finish(); startActivity(intent)
+            }
+        } catch (e: Throwable) { } }, 5000)
+    }
+
     private fun resumeAuto() {
-        val sp = getSharedPreferences("zaman", MODE_PRIVATE)
+        val sp = PlayerPrefs.get(this@PlayerActivity)
+        // PS2 (Play!): a state saved while the game was frozen or half loaded kept the next run at 0 fps, so PS2 does not auto-save or auto-resume
+        if (sys == "ps2") {
+            try { stateFile("auto").delete() } catch (e: Exception) { }
+            val bg = stateFile("bg"); val marker = File(bg.path + ".pending")
+            if (bg.exists() && marker.exists() && bg.length() > 0) {
+                val ok = loadState("bg")
+                ZgLog.w("state", "ps2: background state restore ok=" + ok + " bytes=" + bg.length())
+                try { marker.delete() } catch (e: Exception) { }
+                if (ok) { android.widget.Toast.makeText(this, "كمّلنا من آخر لحظة قبل ما النظام يقفل التطبيق", android.widget.Toast.LENGTH_SHORT).show(); watchRestoreHealth() }
+                else { try { bg.delete() } catch (e: Exception) { } }
+            } else { ZgLog.w("state", "ps2: no background state to restore"); try { if (bg.exists()) bg.delete() } catch (e: Exception) { } }
+            autoReady = true; return
+        }
         if (sp.getBoolean("autoresume", true) && stateFile("auto").exists()) {
             val ok = loadState("auto")
             ZgLog.w("state", "auto-resume ok=$ok")
@@ -830,42 +859,29 @@ class PlayerActivity : ComponentActivity() {
         autoReady = true
     }
 
-    private fun slotRow(col: LinearLayout, title: String, save: Boolean) {
-        TextView(this).apply { text = title; setTextColor(0xFFB8C7DB.toInt()); textSize = 13f; col.addView(this, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = 10 }) }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (i in 1..4) {
-            val exists = stateFile("slot$i").exists()
-            Button(this).apply {
-                text = if (exists) "$i \u2713" else "$i"; isAllCaps = false; textSize = 16f
-                setTextColor(0xFFE8EDF4.toInt()); bgR(if (save || exists) 0xFF141E36.toInt() else 0xFF0F172A.toInt())
-                isEnabled = save || exists
-                setOnClickListener {
-                    if (save) {
-                        val ok = saveState("slot$i")
-                        android.widget.Toast.makeText(this@PlayerActivity, if (ok) "اتحفظت في خانة $i" else "ماقدرتش أحفظ", android.widget.Toast.LENGTH_SHORT).show()
-                        if (ok) { text = "$i \u2713"; }
-                    } else {
-                        val ok = loadState("slot$i")
-                        android.widget.Toast.makeText(this@PlayerActivity, if (ok) "رجعنا لخانة $i" else "ماقدرتش أرجع الخانة دي", android.widget.Toast.LENGTH_SHORT).show()
-                        if (ok) closeMenu()
-                    }
-                }
-                row.addView(this, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = 6 })
-            }
-        }
-        col.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = 4 })
+
+    private fun closeMenu() {
+        activeActionMode?.let { runCatching { it.finish() } }; activeActionMode=null
+        val old=menu; menu=null
+        old?.let { root.removeView(it); if(it is android.webkit.WebView) { runCatching { it.stopLoading(); it.removeJavascriptInterface("ZGMenu"); it.destroy() } } }
     }
+    override fun onActionModeStarted(mode: android.view.ActionMode) { super.onActionModeStarted(mode); activeActionMode=mode }
+    override fun onActionModeFinished(mode: android.view.ActionMode) { if(activeActionMode === mode) activeActionMode=null; super.onActionModeFinished(mode) }
 
-    private fun closeMenu() { menu?.let { root.removeView(it); if (it is android.webkit.WebView) { try { it.destroy() } catch (e: Exception) { } } }; menu = null }
 
-    // ---- experimental HTML menu (opt-in from the native menu; the native menu stays the default). Back button and the menu button still close it through toggleMenu(). ----
+    // ---- in-game menu (HTML). Back button and the menu button close it through toggleMenu(). ----
     private inner class MenuJs {
-        private val sp get() = getSharedPreferences("zaman", MODE_PRIVATE)
+        private val sp get() = PlayerPrefs.get(this@PlayerActivity)
         @android.webkit.JavascriptInterface fun state(): String {
             val o = org.json.JSONObject()
             val ms = GamePadView.modes(sys)
+            o.put("waitguard", if(sp.getBoolean("ps2BoundedWait", true)) "1" else "0")
+            o.put("eespeed", sp.getString("ee_$gameKey", "100%") ?: "100%")
+            o.put("gfile", java.io.File(intent.getStringExtra(X_PATH) ?: "").name).put("ps2", sys == "ps2").put("audioq", if(sp.getBoolean("ps2AudioQueue", true)) "1" else "0")
+            o.put("perf", if(sp.getBoolean("showPerf", sp.getBoolean("showFps", false))) "1" else "0")
             o.put("shape", pictureShape()).put("orient", orientPref())
             o.put("quality", sp.getString("gq_$gameKey", "") ?: "").put("filter", sp.getString("gf_$gameKey", "") ?: "")
+            o.put("profile", if (sp.getBoolean("noprof_$gameKey", false)) "0" else "1")
             o.put("batt", if (sp.getBoolean("batt_$gameKey", sp.getBoolean("battDefault", false))) "1" else "0")
             o.put("mode", pad?.currentMode ?: ms[0]).put("modes", org.json.JSONArray(ms.toList()))
             o.put("scope", if (sp.getString("gmode_$gameKey", null) != null) "game" else "sys")
@@ -874,66 +890,126 @@ class PlayerActivity : ComponentActivity() {
             return o.toString()
         }
         @android.webkit.JavascriptInterface fun set(key: String, v: String) { runOnUiThread {
+            if(isFinishing || isDestroyed) return@runOnUiThread
             when (key) {
-                "shape" -> { sp.edit().putString("pictureShape", v).apply(); applyShape() }
-                "orient" -> { sp.edit().putString("orient", v).apply(); applyOrientation() }
-                "quality" -> if (v.isEmpty()) sp.edit().remove("gq_$gameKey").apply() else sp.edit().putString("gq_$gameKey", v).apply()
-                "filter" -> if (v.isEmpty()) sp.edit().remove("gf_$gameKey").apply() else sp.edit().putString("gf_$gameKey", v).apply()
-                "batt" -> sp.edit().putBoolean("batt_$gameKey", v == "1").apply()
-                "mode" -> { if (sp.getString("gmode_$gameKey", null) != null) { sp.edit().putString("gmode_$gameKey", v).apply(); GamePadView.gameMode = v } else sp.edit().putString("padmode_$sys", v).apply(); pad?.setMode(v) }
-                "scope" -> { if (v == "sys") { sp.edit().remove("gmode_$gameKey").apply(); GamePadView.gameMode = null; pad?.setMode(GamePadView.modeOf(sp, sys)) } else { val cur = pad?.currentMode ?: GamePadView.modes(sys)[0]; sp.edit().putString("gmode_$gameKey", cur).apply(); GamePadView.gameMode = cur } }
+                "waitguard" -> sp.edit().putBoolean("ps2BoundedWait", v == "1").commit()
+                "audioq" -> sp.edit().putBoolean("ps2AudioQueue", v == "1").commit()
+                "perf" -> sp.edit().putBoolean("showPerf", v == "1").commit()
+                "shape" -> { sp.edit().putString("pictureShape", v).commit(); applyShape() }
+                "orient" -> { sp.edit().putString("orient_$gameKey", v).commit(); applyOrientation() }
+                "quality" -> if (v.isEmpty()) sp.edit().remove("gq_$gameKey").commit() else sp.edit().putString("gq_$gameKey", v).commit()
+                "filter" -> if (v.isEmpty()) sp.edit().remove("gf_$gameKey").commit() else sp.edit().putString("gf_$gameKey", v).commit()
+                "eespeed" -> if (v == "100%" || v == "85%" || v == "70%" || v == "55%") { if (v == "100%") sp.edit().remove("ee_$gameKey").commit() else sp.edit().putString("ee_$gameKey", v).commit() }
+                "profile" -> sp.edit().putBoolean("noprof_$gameKey", v == "0").commit()
+                "batt" -> sp.edit().putBoolean("batt_$gameKey", v == "1").commit()
+                "mode" -> { if (sp.getString("gmode_$gameKey", null) != null) { sp.edit().putString("gmode_$gameKey", v).commit(); GamePadView.gameMode = v } else sp.edit().putString("padmode_$sys", v).commit(); pad?.setMode(v) }
+                "scope" -> { if (v == "sys") { sp.edit().remove("gmode_$gameKey").commit(); GamePadView.gameMode = null; pad?.setMode(GamePadView.modeOf(sp, sys)) } else { val cur = pad?.currentMode ?: GamePadView.modes(sys)[0]; sp.edit().putString("gmode_$gameKey", cur).commit(); GamePadView.gameMode = cur } }
                 "swap" -> pad?.let { it.swapped = (v == "r") }
-                "haptics" -> sp.edit().putBoolean("padHaptics", v == "1").apply()
+                "haptics" -> sp.edit().putBoolean("padHaptics", v == "1").commit()
             }
+            ZgLog.w("settings", "saved game=" + gameKey + " key=" + key + " value=" + v)
+            SettingsOps.record(this@PlayerActivity, sp, gameKey, key, v, true, "player_menu")
+            val saved = state()
+            (menu as? android.webkit.WebView)?.evaluateJavascript("window.ZGMenuSaved && window.ZGMenuSaved(" + saved + ")", null)
         } }
-        @android.webkit.JavascriptInterface fun slot(n: Int, save: Boolean): Boolean {
-            if (n !in 1..4) return false
-            val latch = java.util.concurrent.CountDownLatch(1); var ok = false
-            runOnUiThread { try { ok = if (save) saveState("slot$n") else loadState("slot$n"); if (ok && !save) closeMenu() } catch (e: Exception) { ok = false }; latch.countDown() }
-            latch.await(3, java.util.concurrent.TimeUnit.SECONDS); return ok
+        @android.webkit.JavascriptInterface fun slot(n: Int, save: Boolean) {
+            if (n !in 1..4) return
+            runOnUiThread {
+                var ok = false
+                try { ok = if (save) saveState("slot$n") else loadState("slot$n") } catch (e: Exception) { ZgLog.w("state", "slot failed", e) }
+                ZgLog.w("state", "slot completed n=$n save=$save ok=$ok")
+                (menu as? android.webkit.WebView)?.evaluateJavascript("window.ZGMenuSlotDone && window.ZGMenuSlotDone(" + n + "," + save + "," + ok + ")", null)
+            }
         }
         @android.webkit.JavascriptInterface fun action(a: String) { runOnUiThread {
+            if(isFinishing || isDestroyed) return@runOnUiThread
             when (a) {
                 "resume" -> closeMenu()
-                "old" -> openMenu(0)
-                "exit" -> finish()
+                "exit" -> { try { retro?.pauseForExit() } catch (e: Throwable) { }; closeMenu(); try { ZgLog.w("player", "exit pressed by user (menu action)") } catch (e: Throwable) { }; finish() }
                 "reset" -> { retro?.reset(); closeMenu() }
                 "shot" -> shareShot()
+                "perflog" -> sharePerfLog()
                 "edit" -> { closeMenu(); startEdit() }
                 "bind" -> showBindings()
             }
         } }
     }
 
+    /** PS2 only. Writes the current session's lines (phase counters, ee_ns, ee_pc, settings, device) to a text file and opens the share sheet. */
+    private fun sharePerfLog() {
+        statsWorker.execute {
+            try {
+                try { com.swordfish.libretrodroid.LibretroDroid.getPhaseStats().trim().let { if (it.isNotEmpty()) ZgLog.w("phase", it) } } catch (e: Throwable) { }
+                try { com.swordfish.libretrodroid.LibretroDroid.getPhaseStatsB().trim().let { if (it.isNotEmpty()) ZgLog.w("phase", it) } } catch (e: Throwable) { }
+                val all = ZgLog.readAll(this).split("\n")
+                val start = all.indexOfLast { it.contains(" player onCreate ") }.let { if (it < 0) 0 else it }
+                val keep = all.drop(start).filter { l -> l.contains(" phase ") || l.contains(" player ") || l.contains(" quality ") || l.contains(" profile ") || l.contains(" eespeed ") || l.contains(" device ") || l.contains(" threads ") || l.contains(" audio ") || l.contains(" settings ") || l.contains(" EXIT ") || l.contains(" NATIVE ") }
+                val phaseB = keep.count { it.contains("phase_v1b") }
+                val head = "Zaman Games PS2 perf log | game=" + java.io.File(intent.getStringExtra(X_PATH) ?: "").name + " | ee_speed_setting=" + (PlayerPrefs.get(this).getString("ee_$gameKey", "100%")) + " | " +
+                    android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " | Android " + android.os.Build.VERSION.RELEASE + " | phase_v1b_lines=" + phaseB + "\n"
+                val text = head + keep.takeLast(1500).joinToString("\n") + "\n"
+                val dir = File(cacheDir, "updates"); dir.mkdirs()
+                val f = File(dir, "zaman-ps2-perf.txt")
+                f.writeText(text, Charsets.UTF_8)
+                runOnUiThread {
+                    try {
+                        val uri = androidx.core.content.FileProvider.getUriForFile(this, "com.sanasoftware.zamangames.fileprovider", f)
+                        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, "Zaman Games PS2 perf log").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        startActivity(Intent.createChooser(i, "ابعت سجل الأداء").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    } catch (e: Throwable) { ZgLog.w("log", "perf share failed", e) }
+                }
+                ZgLog.w("log", "perf log shared lines=" + keep.size + " v1b=" + phaseB)
+            } catch (e: Throwable) { ZgLog.w("log", "perf log failed", e) }
+        }
+    }
+
     private fun openHtmlMenu() {
+        if(isFinishing || isDestroyed) return
+        try { ZgLog.w("player", "menu open " + MemInfoLine.get(this)) } catch (e: Throwable) { }
         closeMenu()
         try {
             val wv = android.webkit.WebView(this)
+            wv.isLongClickable=false
+            wv.setOnLongClickListener { true }
             wv.settings.javaScriptEnabled = true
             wv.settings.allowFileAccess = false; wv.settings.allowContentAccess = false
             wv.setBackgroundColor(0x00000000)
             wv.addJavascriptInterface(MenuJs(), "ZGMenu")
             wv.webViewClient = object : android.webkit.WebViewClient() {
-                override fun onReceivedError(v: android.webkit.WebView?, r: android.webkit.WebResourceRequest?, e: android.webkit.WebResourceError?) { if (r?.isForMainFrame == true) runOnUiThread { android.widget.Toast.makeText(this@PlayerActivity, "القايمة الجديدة ماتحمّلتش، رجعنا للقديمة.", android.widget.Toast.LENGTH_LONG).show(); openMenu(0) } }
+                override fun onReceivedError(v: android.webkit.WebView?, r: android.webkit.WebResourceRequest?, e: android.webkit.WebResourceError?) { if (r?.isForMainFrame == true) runOnUiThread { closeMenu(); android.widget.Toast.makeText(this@PlayerActivity, "القايمة ماتحمّلتش. دوس زر القايمة تاني.", android.widget.Toast.LENGTH_LONG).show() } }
                 override fun shouldOverrideUrlLoading(v: android.webkit.WebView?, r: android.webkit.WebResourceRequest?) = true
             }
             wv.loadUrl("file:///android_asset/www/gamemenu.html")
             menu = wv
             root.addView(wv, FrameLayout.LayoutParams(-1, -1))
             menuBtn?.bringToFront()
-        } catch (e: Throwable) { Log.w("ZamanGames", "html menu failed", e); android.widget.Toast.makeText(this, "القايمة الجديدة مش شغّالة على جهازك، رجعنا للقديمة.", android.widget.Toast.LENGTH_LONG).show(); openMenu(0) }
+        } catch (e: Throwable) { Log.w("ZamanGames", "html menu failed", e); android.widget.Toast.makeText(this, "القايمة الجديدة مش شغّالة على جهازك، جرّب تاني.", android.widget.Toast.LENGTH_LONG).show() }
     }
 
     private fun saveSram() {
         val v = retro ?: return; val f = srmFile ?: return
-        try { val d = v.serializeSRAM(); if (d.isNotEmpty()) { val t = File(f.path + ".tmp"); t.writeBytes(d); if (!t.renameTo(f)) { f.writeBytes(d); t.delete() } } } catch (e: Exception) { Log.w("ZamanGames", "sram save failed", e) }
+        try { val d = v.serializeSRAM(); if (d.isNotEmpty()) { val t = File(f.path + ".tmp"); t.writeBytes(d); if (f.isFile && f.length() > 0) runCatching { f.copyTo(File(f.path + ".bak"), true) }; if (!t.renameTo(f)) { f.writeBytes(d); t.delete() } } } catch (e: Exception) { Log.w("ZamanGames", "sram save failed", e) }
     }
 
-    override fun onStop() { try { (getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager).unregisterInputDeviceListener(deviceListener) } catch (e: Exception) { }; super.onStop() }
+    override fun onStop() { try { ZgLog.w("player", "onStop") } catch (e: Throwable) { }; try { (getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager).unregisterInputDeviceListener(deviceListener) } catch (e: Exception) { }; super.onStop(); if (sys == "ps2" && !isFinishing) scheduleBgState() }
+
+    override fun onResume() { super.onResume(); cancelBgState() }
     override fun onStart() { super.onStart(); if (retro != null) { (getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager).registerInputDeviceListener(deviceListener, null); updatePadVisibility(false) } }
-    override fun onPause() { if (autoReady && !loading && !errorShown) saveState("auto"); saveSram(); pad?.releaseAll(); super.onPause() }
-    override fun onDestroy() { GamePadView.gameMode = null; if (gotFrame) getSharedPreferences("zaman", MODE_PRIVATE).edit().putBoolean("gfxrun_$gameKey", false).apply(); if (isFinishing) { saveSram(); File(cacheDir, "game").deleteRecursively() }; super.onDestroy()
-        // m40: the player runs in its own process (":player"). Ending it after a normal exit drops the core's native state, so a crash or leak while a game closes can never take the library app down with it.
-        if (isFinishing && !gfxRestarted) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 400)
+    override fun onPause() {
+        val tPause = android.os.SystemClock.elapsedRealtime()
+        try { ZgLog.w("player", "onPause finishing=" + isFinishing + " " + MemInfoLine.get(this)) } catch (e: Throwable) { }
+        if (autoReady && !loading && !errorShown && sys != "ps2") saveState("auto")
+        saveSram(); pad?.releaseAll()
+        if (isFinishing) {
+            // An action mode (text selection toolbar) left alive here tries to show itself on a dying window and
+            // crashes the app with BadTokenException. Close it and drop focus while the window is still valid.
+            try { activeActionMode?.finish() } catch (e: Throwable) { }; activeActionMode = null
+            try { currentFocus?.clearFocus(); window?.decorView?.clearFocus() } catch (e: Throwable) { }
+        }
+        super.onPause()
+        try { val ms = android.os.SystemClock.elapsedRealtime() - tPause; if (ms > 250) ZgLog.w("player", "onPause took " + ms + "ms finishing=" + isFinishing + " (this is the wait on the GL thread)") } catch (e: Throwable) { }
+    }
+    override fun onDestroy() { PlayFix.markDestroying(this); closeMenu(); try { if (isFinishing && !diagSent) { diagSent = true; Diag.session(this, gotFrame, fpsSamples.toIntArray(), (android.os.SystemClock.elapsedRealtime() - startedMs) / 1000, if (audioFill.isEmpty()) -1 else audioFill.sum() / audioFill.size) } } catch (e: Throwable) { }; try { ZgLog.w("player", "onDestroy finishing=" + isFinishing + " gotFrame=" + gotFrame) } catch (e: Throwable) { }; GamePadView.gameMode = null; if (gotFrame) PlayerPrefs.get(this@PlayerActivity).edit().putBoolean("gfxrun_$gameKey", false).apply(); if (isFinishing) { File(cacheDir, "game").deleteRecursively(); try { stateFile("bg").delete(); File(stateFile("bg").path + ".pending").delete() } catch (e: Exception) { } }; cancelBgState(); statsWorker.shutdown(); super.onDestroy()
+
     }
 }

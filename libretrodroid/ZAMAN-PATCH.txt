@@ -4,3 +4,4 @@ Changes by Zaman Games:
 2. java/.../GLRetroViewData.kt: ViewportAlignment.STRETCH(3).
 3. build.gradle rewritten for this project (arm64-v8a only, no publishing).
 Removed: oboe apps/docs/samples/tests, library tests.
+4. cpp/video.cpp: renderFrame resets GL state left by hardware cores and counts/probes presented frames (getVideoStats).

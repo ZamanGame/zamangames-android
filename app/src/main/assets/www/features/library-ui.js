@@ -7,7 +7,8 @@
   function get(k, d) { try { var v = root.localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function put(k, v) { try { root.localStorage.setItem(k, v); } catch (e) { } }
   function parse(t) { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } }
-  function sysAr(id) { if (id === 'ps2') return 'PS2'; try { var s = app.S.SYSTEMS.filter(function (x) { return x.id === id; })[0]; return s ? s.ar : id; } catch (e) { return id; } }
+  var EXTRA_AR = { ps2: 'PS2', ps3: 'PS3', saturn: 'Saturn', gc: 'GameCube', wii: 'Wii' };
+  function sysAr(id) { if (EXTRA_AR[id]) return EXTRA_AR[id]; try { var s = app.S.SYSTEMS.filter(function (x) { return x.id === id; })[0]; return s ? s.ar : id; } catch (e) { return id; } }
   function A() { return app.A; }
   function call(fn, d) { try { return fn(); } catch (e) { return d; } }
 
@@ -86,7 +87,7 @@
       return;
     }
     if (name === 'core' && d && d.name) {
-      var cid = 'core:' + d.name, cj = jobs[cid] || (jobs[cid] = { name: 'تنزيل نواة ' + d.name, core: d.name, done: 0, total: 0, system: '' });
+      var cid = 'core:' + d.name, cj = jobs[cid] || (jobs[cid] = { name: d.name === 'dolphinsys' ? 'ملفات النظام للـGameCube والـWii' : d.name === 'ps3fw' ? 'فيرموير PS3 من Sony' : 'تنزيل نواة ' + d.name, core: d.name, done: 0, total: 0, system: '' });
       cj.state = d.state; cj.done = d.done || 0; cj.total = d.total || 0; cj.error = d.code;
       drawJobs(); return;
     }
@@ -175,11 +176,20 @@
       var r = parse(call(function () { return A().moveDownloads(JSON.stringify([{ path: f.path, system: sys, title: '' }])); }, ''));
       if (r && r.ok && r.moved > 0) { say('اتنقلت "' + f.name + '" لـ ' + sysAr(sys)); afterDownload({ name: f.name }); } else say(L.errorText(r && r.error));
     }
-    ['psx', 'psp'].concat(L.SYSTEM_IDS.filter(function (x) { return x !== 'psx' && x !== 'psp'; })).forEach(function (id) { var bt = el('button', null, sysAr(id)); bt.onclick = function () { pick(id); }; list.appendChild(bt); });
+    var lk = (f.likely && f.likely.length ? f.likely : L.candidates(f.kind, f.lsize)).slice(0, 3), pl = L.pickList(lk);
+    function addBtn(id, strong, into) { var bt = el('button', strong ? 'mvLikely' : null, sysAr(id)); bt.onclick = function () { remember(f, id); pick(id); }; (into || list).appendChild(bt); }
+    pl.likely.forEach(function (id) { addBtn(id, true); });
+    var more = el('button', 'mvMore', pl.likely.length ? 'جهاز تاني' : 'اختار الجهاز');
+    more.onclick = function () { more.remove(); pl.rest.forEach(function (id) { addBtn(id, false); }); };
+    list.appendChild(more);
     b.appendChild(list);
     var no = el('button', 'delNo', 'سيبه مكانه'); no.onclick = function () { w.remove(); skipped(f); };
     var acts = el('div', 'delActs'); acts.appendChild(no); b.appendChild(acts); w.appendChild(b); document.body.appendChild(w);
   }
+  // اختيارك بيتحفظ باسم اللعبة (من غير Disc 1/2)، فالقرص التاني من نفس اللعبة بيتنقل لوحده.
+  function titleKey(n) { return String(n).toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/disc\s*\d+|cd\s*\d+/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function remember(f, sys) { var m = parse(get('zg_chdchoice', '{}')) || {}; var k = titleKey(f.name); if (k) { m[k] = sys; var ks = Object.keys(m); if (ks.length > 200) delete m[ks[0]]; put('zg_chdchoice', JSON.stringify(m)); } }
+  function remembered(f) { var m = parse(get('zg_chdchoice', '{}')) || {}; return m[titleKey(f.name)] || ''; }
   function skipped(f) { var s = parse(get('zg_skip', '[]')) || []; s.push(f.path + '|' + f.size); put('zg_skip', JSON.stringify(s.slice(-50))); }
   function watchOn() { return get('zg_watch', '1') === '1'; }
   var moving = false;
@@ -191,10 +201,13 @@
     var pends = pendList(), skipped = parse(get('zg_skip', '[]')) || [], ask = [], used = [];
     found = found.filter(function (f) {
       if (f.system) return true;
-      if (f.sniff === 'ps2') return false;   // ملف PS2: مش بيشتغل على الموبايل، سيبناه في Downloads
       var m = L.matchPending(f.name, pends);
-      if (f.sniff === 'psx' || f.sniff === 'psp') { f.system = f.sniff; if (m && m.system === f.sniff) { f.title = m.name; used.push(m); } return true; }
+      if (f.sniff && L.PICK_ORDER.indexOf(f.sniff) >= 0) { f.system = f.sniff; if (m && m.system === f.sniff) { f.title = m.name; used.push(m); } return true; }   // الجهاز من جوه الملف نفسه
       if (m) { f.system = m.system; f.title = m.name; used.push(m); return true; }
+      var rem = remembered(f); if (rem) { f.system = rem; return true; }                           // اخترت قبل كده لنفس اللعبة
+      var gs = L.chdGuess(f.name);
+      if (gs && gs.exact && gs.system) { f.system = gs.system; return true; }                       // الاسم مطابق تمامًا لصفحة معروفة على جهاز واحد
+      if (gs) f.likely = gs.list;
       if (pends.length === 1 && Date.now() - pends[0].ts < 900000) { f.system = pends[0].system; f.title = pends[0].name; used.push(pends[0]); return true; }   // لعبة واحدة بس ضغطت عليها من أقل من 15 دقيقة
       if (skipped.indexOf(f.path + '|' + f.size) < 0) ask.push(f);
       return false;

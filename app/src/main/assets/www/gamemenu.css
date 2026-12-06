@@ -1,14 +1,14 @@
 *{box-sizing:border-box}html,body{margin:0;background:transparent;color:#e8edf4;font:16px sans-serif}
 body{min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:46px 12px 20px;background:rgba(5,8,16,.8)}
 .card{width:100%;max-width:420px;background:#0a1020;border:1px solid rgba(255,255,255,.1);border-radius:24px;padding:16px 18px}
-h1{margin:0 0 6px;font-size:20px;color:#7fb0ff;text-align:center}.tag{display:inline-block;font-size:11px;background:#3a2f0c;color:#ffd24a;border-radius:8px;padding:2px 7px;vertical-align:middle}
+h1{margin:0 0 6px;font-size:20px;color:#7fb0ff;text-align:center}
 h2{font-size:13px;color:#b8c7db;margin:12px 0 4px;font-weight:600}
 button{font:inherit;color:#fff;background:#141e36;border:0;border-radius:14px;min-height:48px;padding:8px 10px}
 .tabs{display:flex;gap:4px;margin:6px 0}.tabs button{flex:1;background:none;color:#8d9bb8;border-radius:0;border-bottom:2px solid #26365e}.tabs .on{color:#fff;border-color:#3b82f6;font-weight:700}
 .big{width:100%;margin-top:10px;min-height:52px;font-size:17px}.pri{background:#3b82f6}.dng{background:#1a1f2e;color:#ff9a9a}
-.tiles{display:flex;gap:6px;margin-top:10px}.tiles button{flex:1;display:flex;flex-direction:column;gap:2px}.tiles small{color:#9fb0cf;font-size:11px}
+.tiles{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.tiles button{flex:1 1 calc(50% - 6px);display:flex;flex-direction:column;gap:2px;min-height:64px;justify-content:center}.tiles small{color:#9fb0cf;font-size:11px}
 .slots{display:flex;gap:6px}.slots button{flex:1}.slots button[disabled]{opacity:.4}
 .seg{display:flex;gap:4px;margin-top:4px}.seg button{flex:1;font-size:14px;background:#1f2a47}.seg .on{background:#3b82f6}
-.msg{min-height:20px;text-align:center;color:#ffd24a;font-size:13px;margin:8px 0 0}.link{width:100%;background:none;color:#8d9bb8;text-decoration:underline;margin-top:4px}
+.msg{min-height:20px;text-align:center;color:#ffd24a;font-size:13px;margin:8px 0 0}
 .ask{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:20px}.ask .box{background:#0a1020;border-radius:18px;padding:18px;max-width:360px;width:100%}
 [hidden]{display:none!important}

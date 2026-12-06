@@ -16,6 +16,7 @@
  */
 
 #include <jni.h>
+#include <chrono>
 
 #include <EGL/egl.h>
 
@@ -44,6 +45,69 @@
 #include "utils/rect.h"
 #include "errorcodes.h"
 #include "vfs/vfs.h"
+#include "vkbridge.h"
+#include <fcntl.h>
+#include <unistd.h>
+#include <cstdlib>
+#include <cstring>
+#include <thread>
+#include <atomic>
+#include <dirent.h>
+#include <unistd.h>
+#include <sys/syscall.h>
+#include <cstdio>
+#include <cstring>
+static void zgCrumb(const char* s) { const char* p = getenv("ZG_CRUMB"); if (!p || !*p) return; int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0600); if (fd < 0) return; (void)!write(fd, s, strlen(s)); (void)!write(fd, "\n", 1); close(fd); }
+
+// Watches a core teardown call from a second thread: while it runs, writes one crumb line per sample with the calling thread's kernel wait channel and the busy (R/D) threads, so a hang inside retro_unload_game/retro_deinit names where it is stuck.
+struct ZgDeinitWatch {
+    std::atomic<bool> done{false};
+    std::thread th;
+    ZgDeinitWatch(const char* tag, pid_t target) {
+        th = std::thread([this, tag, target]() {
+            static const int marks[] = {1, 2, 3, 5, 8, 12};
+            int waited = 0;
+            for (int m : marks) {
+                while (waited < m) {
+                    for (int i = 0; i < 10 && !done.load(); i++) usleep(100000);
+                    if (done.load()) return;
+                    waited++;
+                }
+                char line[480];
+                char path[96];
+                char wch[64] = "?";
+                snprintf(path, sizeof(path), "/proc/self/task/%d/wchan", (int)target);
+                if (FILE* f = fopen(path, "r")) { if (!fgets(wch, sizeof(wch), f)) strcpy(wch, "?"); fclose(f); }
+                char sysc[64] = "?";
+                snprintf(path, sizeof(path), "/proc/self/task/%d/syscall", (int)target);
+                if (FILE* f = fopen(path, "r")) { if (fgets(sysc, sizeof(sysc), f)) { char* sp = strchr(sysc, ' '); if (sp) *sp = 0; } fclose(f); }
+                int nr = 0, nd = 0, total = 0;
+                char busy[200] = "";
+                if (DIR* d = opendir("/proc/self/task")) {
+                    while (dirent* de = readdir(d)) {
+                        if (de->d_name[0] == '.') continue;
+                        total++;
+                        char sp[96]; snprintf(sp, sizeof(sp), "/proc/self/task/%s/stat", de->d_name);
+                        char st[400] = "";
+                        if (FILE* f = fopen(sp, "r")) { if (!fgets(st, sizeof(st), f)) st[0] = 0; fclose(f); }
+                        char* rp = strrchr(st, ')');
+                        if (!rp || !rp[1] || !rp[2]) continue;
+                        char state = rp[2];
+                        if (state == 'R') nr++;
+                        else if (state == 'D') nd++;
+                        else continue;
+                        char* lp = strchr(st, '(');
+                        if (lp && strlen(busy) < 150) { char nm[20] = ""; size_t n = (size_t)(rp - lp - 1); if (n > 15) n = 15; memcpy(nm, lp + 1, n); nm[n] = 0; size_t l = strlen(busy); snprintf(busy + l, sizeof(busy) - l, "%s%s:%c", l ? "," : "", nm, state); }
+                    }
+                    closedir(d);
+                }
+                snprintf(line, sizeof(line), "ld.watch %s t=%ds self_wchan=%s self_sys=%s threads=%d R=%d D=%d busy=%s", tag, m, wch, sysc, total, nr, nd, busy);
+                zgCrumb(line);
+            }
+        });
+    }
+    ~ZgDeinitWatch() { done = true; if (th.joinable()) th.join(); }
+};
 
 namespace libretrodroid {
 
@@ -58,6 +122,12 @@ void LibretroDroid::callback_hw_video_refresh(
     size_t pitch
 ) {
     LOGD("hw video refresh callback called %i %i", width, height);
+    if (Environment::getInstance().isUseVulkan() && data == RETRO_HW_FRAME_BUFFER_VALID) {
+        static std::vector<uint8_t> frame;
+        if (!zvk::readFrame(width, height, frame)) return;
+        LibretroDroid::getInstance().handleVideoRefresh(frame.data(), width, height, width * 4);
+        return;
+    }
     LibretroDroid::getInstance().handleVideoRefresh(data, width, height, pitch);
 }
 
@@ -282,6 +352,7 @@ void LibretroDroid::create(
     audioEnabled = true;
     frameSpeed = 1;
 
+    Environment::getInstance().setPreferVulkan(soFilePath.find("rpcs3") != std::string::npos);
     core = std::make_unique<Core>(soFilePath);
 
     core->retro_set_video_refresh(&callback_hw_video_refresh);
@@ -405,25 +476,43 @@ void LibretroDroid::loadGameFromVirtualFiles(std::vector<VFSFile> virtualFiles) 
 }
 
 void LibretroDroid::destroy() {
+    zgCrumb("ld.destroy begin");
     std::lock_guard<std::mutex> lock(coreLock);
+    zgCrumb("ld.destroy locked");
 
     LOGD("Performing libretrodroid destroy");
 
     if (Environment::getInstance().getHwContextDestroy() != nullptr) {
+        zgCrumb("ld.hwContextDestroy before");
         Environment::getInstance().getHwContextDestroy()();
+        zgCrumb("ld.hwContextDestroy after");
     }
 
-    core->retro_unload_game();
-    core->retro_deinit();
+    zgCrumb("ld.retro_unload_game before");
+    {
+        ZgDeinitWatch w("unload", (pid_t)syscall(SYS_gettid));
+        core->retro_unload_game();
+    }
+    zgCrumb("ld.retro_deinit before");
+    {
+        ZgDeinitWatch w("deinit", (pid_t)syscall(SYS_gettid));
+        core->retro_deinit();
+    }
+    zgCrumb("ld.retro_deinit after");
 
     video = nullptr;
+    zgCrumb("ld.video freed");
     core = nullptr;
+    zgCrumb("ld.core freed");
     rumble = nullptr;
     fpsSync = nullptr;
     audio = nullptr;
+    zgCrumb("ld.audio freed");
 
     Environment::getInstance().deinitialize();
+    zgCrumb("ld.environment deinit");
     VFS::getInstance().deinitialize();
+    zgCrumb("ld.destroy end");
 }
 
 void LibretroDroid::resume() {
@@ -451,20 +540,28 @@ void LibretroDroid::step() {
     unsigned frames = 1;
     if (fpsSync) {
         unsigned requestedFrames = fpsSync->advanceFrames();
+        requestedCount += requestedFrames;
 
         // If the application runs too slow it's better to just skip those frames.
         frames = std::min(requestedFrames, 2u);
     }
 
-    for (size_t i = 0; i < frames * frameSpeed; i++)
-        { core->retro_run(); emuFrames++; }
+    using Clock = std::chrono::steady_clock;
+    auto us = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration_cast<std::chrono::microseconds>(b-a).count(); };
+    for (size_t i = 0; i < frames * frameSpeed; i++) {
+        auto t = Clock::now(); core->retro_run(); auto elapsed = us(t, Clock::now());
+        runUs += elapsed;
+        if (elapsed > runMaxUs.load()) runMaxUs = elapsed;
+        emuFrames++;
+    }
+    stepCount++;
 
     if (video && !video->rendersInVideoCallback()) {
-        video->renderFrame();
+        auto t = Clock::now(); video->renderFrame(); renderUs += us(t, Clock::now()); renderCount++;
     }
 
     if (fpsSync) {
-        fpsSync->wait();
+        auto t = Clock::now(); fpsSync->wait(); syncUs += us(t, Clock::now());
     }
 
     if (rumble && rumbleEnabled) {
@@ -533,7 +630,8 @@ void LibretroDroid::handleVideoRefresh(
         video->onNewFrame(data, width, height, pitch);
 
         if (video->rendersInVideoCallback()) {
-            video->renderFrame();
+            auto t = std::chrono::steady_clock::now(); video->renderFrame();
+            renderUs += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-t).count(); renderCount++;
         }
     }
 }
@@ -656,3 +754,12 @@ void LibretroDroid::setViewportAlignment(unsigned int viewportAlignment) {
 }
 
 } //namespace libretrodroid
+
+// Cumulative microseconds, read by the existing 5-second stats sampler. No per-frame logging.
+// Callback render time can be inside retro_run and is not additive to run_us.
+std::string libretrodroid::LibretroDroid::getTimingStats() {
+    return "timing_total run_us=" + std::to_string(runUs.load()) + " render_us=" + std::to_string(renderUs.load()) +
+        " sync_us=" + std::to_string(syncUs.load()) + " run_max_us=" + std::to_string(runMaxUs.load()) +
+        " steps=" + std::to_string(stepCount.load()) + " requested=" + std::to_string(requestedCount.load()) +
+        " runs=" + std::to_string(emuFrames.load()) + " renders=" + std::to_string(renderCount.load());
+}

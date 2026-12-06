@@ -152,27 +152,37 @@
     document.body.appendChild(w);
   }
   function skippedUnknown() { try { return JSON.parse(localStorage.getItem('zg_skip2') || '[]'); } catch (e) { return []; } }
+  function movedMsg(u, id) {
+    var s = L.systemById(id), r = call(function () { return A.moveGame(u.path, id); });
+    if (r && r.ok) say('اتنقل "' + u.name + '" لـ ' + (s ? s.ar : id) + '. بنحدّث المكتبة...', 6000); else say(r && r.error === 'no_access' ? 'النقل محتاج إذن "كل الملفات".' : 'معرفتش أنقل الملف.');
+  }
   function askUnknown(u) {
+    // 1) الجهاز بيتحدد من جوه الملف نفسه: من غير أسئلة
+    var info = {}; try { info = JSON.parse(A.sniffGame(u.path)) || {}; } catch (e) { }
+    if (info.sniff && L.systemById(info.sniff)) { movedMsg(u, info.sniff); return; }
+    // 2) مش قادرين نحدد: أقرب 3 احتمالات بس، والباقي مطوي
     var w = el('div', 'delAsk'); w.id = 'delAsk'; var b = el('div', 'delBox');
-    b.appendChild(el('div', 'delQ', 'لقينا ملف مش عارفين جهازه'));
+    b.appendChild(el('div', 'delQ', 'مقدرناش نعرف جهاز الملف'));
     b.appendChild(el('div', 'delN', '"' + u.name + '" ده لأنهي جهاز؟'));
     var list = el('div', 'mvList');
-    ['psx', 'psp'].concat(S.SYSTEMS.map(function (s) { return s.id; }).filter(function (x) { return x !== 'psx' && x !== 'psp'; })).forEach(function (id) {
+    function add(id, strong, into) {
       var s = L.systemById(id); if (!s) return;
-      var bt = el('button', null, s.ar);
-      bt.onclick = function () {
-        w.remove(); var r = call(function () { return A.moveGame(u.path, id); });
-        if (r && r.ok) say('اتنقل "' + u.name + '" لـ ' + s.ar + '. بنحدّث المكتبة...', 6000); else say(r && r.error === 'no_access' ? 'النقل محتاج إذن "كل الملفات".' : 'معرفتش أنقل الملف.');
-      };
-      list.appendChild(bt);
-    });
+      var bt = el('button', strong ? 'mvLikely' : null, s.ar);
+      bt.onclick = function () { w.remove(); movedMsg(u, id); };
+      (into || list).appendChild(bt);
+    }
+    var lk = L.candidates(info.kind, info.lsize).slice(0, 3);
+    lk.forEach(function (id) { add(id, true); });
+    var more = el('button', 'mvMore', lk.length ? 'جهاز تاني' : 'اختار الجهاز');
+    more.onclick = function () { more.remove(); S.SYSTEMS.map(function (s) { return s.id; }).filter(function (x) { return lk.indexOf(x) < 0; }).forEach(function (id) { add(id, false); }); };
+    list.appendChild(more);
     b.appendChild(list);
     var no = el('button', 'delNo', 'سيبه'); no.onclick = function () { w.remove(); var s = skippedUnknown(); s.push(u.path); try { localStorage.setItem('zg_skip2', JSON.stringify(s.slice(-50))); } catch (e) { } };
     var acts = el('div', 'delActs'); acts.appendChild(no); b.appendChild(acts); w.appendChild(b); document.body.appendChild(w);
   }
 
   // شاشة فولدرات الأجهزة (m39): المسار وفولدر كل جهاز + زر "جهّز المجلدات"
-  var DEV_FOLDERS = [['psx', 'PS1'], ['ps2', 'PS2'], ['psp', 'PSP'], ['nes', 'NES'], ['snes', 'SNES'], ['gba', 'GBA'], ['gb', 'GB'], ['gbc', 'GBC'], ['n64', 'N64'], ['nds', 'NDS'], ['genesis', 'Genesis'], ['mastersystem', 'MasterSystem'], ['atari', 'Atari'], ['dc', 'Dreamcast']];
+  var DEV_FOLDERS = [['psx', 'PS1'], ['ps2', 'PS2'], ['ps3', 'PS3'], ['psp', 'PSP'], ['nes', 'NES'], ['snes', 'SNES'], ['gba', 'GBA'], ['gb', 'GB'], ['gbc', 'GBC'], ['n64', 'N64'], ['nds', 'NDS'], ['genesis', 'Genesis'], ['mastersystem', 'MasterSystem'], ['atari', 'Atari'], ['dc', 'Dreamcast']];
   function showFolders() {
     var old = document.getElementById('fldAsk'); if (old) old.remove();
     var w = el('div', 'delAsk'); w.id = 'fldAsk'; var b = el('div', 'delBox fldBox');
@@ -180,7 +190,7 @@
     var root = '/storage/emulated/0/ZamanGames'; try { var j = JSON.parse(A.ensureFolders()); if (j && j.root) root = j.root; } catch (e) { }
     b.appendChild(el('div', 'delN', 'كل الألعاب في فولدر ZamanGames جوه ذاكرة الجهاز (من تطبيق الملفات):')); var pth = el('div', 'fldPath', root); pth.dir = 'ltr'; b.appendChild(pth);
     var list = el('div', 'fldList');
-    DEV_FOLDERS.forEach(function (d) { var s = L.systemById(d[0]); var r = el('div', 'fldRow'); r.appendChild(el('span', 'fldAr', d[0] === 'ps2' ? 'بلايستيشن 2 (للحفظ بس)' : (s ? (s.full || s.ar) : d[0]))); r.appendChild(el('span', 'fldDir', d[1])); list.appendChild(r); });
+    DEV_FOLDERS.forEach(function (d) { var s = L.systemById(d[0]); var r = el('div', 'fldRow'); r.appendChild(el('span', 'fldAr', (s ? (s.full || s.ar) : d[0]))); r.appendChild(el('span', 'fldDir', d[1])); list.appendChild(r); });
     b.appendChild(list);
     var ok = true; try { ok = A.hasAutoAccess(); } catch (e) { }
     var note = el('div', 'small', ok ? 'المجلدات اتعملت. لو مش ظاهرة في تطبيق الملفات اقفله وافتحه، أو دوس "جهّز المجلدات".' : 'محتاج إذن "كل الملفات" عشان نعمل المجلدات. دوس "جهّز المجلدات" واسمح.');
@@ -192,7 +202,9 @@
     document.body.appendChild(w);
   }
 
+  function scanText() { return state.scanDirs ? 'فحصنا ' + state.scanDirs + ' فولدر ولقينا ' + (state.scanGames || 0) + ' لعبة لحد دلوقتي. أول مرة بس بتاخد وقت.' : 'بنبدأ نفحص الفولدرات. ثواني.'; }
   function hero(title, sub, btn, onBtn, alt, onAlt) {
+    if ($('heroBar')) $('heroBar').hidden = true;
     $('hero').hidden = false; $('heroTitle').textContent = title; $('heroSub').textContent = sub;
     $('heroBtn').hidden = !btn; if (btn) { $('heroBtn').textContent = btn; $('heroBtn').onclick = onBtn; }
     $('heroAlt').hidden = !alt; if (alt) { $('heroAlt').textContent = alt; $('heroAlt').onclick = onAlt; }
@@ -218,7 +230,7 @@
     if (state.folderChosen) log('classified games=' + res.games.length + ' ignored=' + res.ignored);
     if (state.tier === 'unsupported') { hero('موبايلك مش هيقدر يشغّل الألعاب', 'محتاج أندرويد 10 أو أحدث، ومعالج 64 بت.', 'افحص تاني', checkDevice); return; }
     if (state.showInstall) { $('install').hidden = false; return; }
-    if (state.scanning && !state.files.length) { hero('بدور على الألعاب...', 'ثواني وهتظهر.', '', null); return; }
+    if (state.scanning && !state.files.length) { hero('بدور على الألعاب...', scanText(), '', null); $('heroBar').hidden = false; return; }
     if (!state.folderChosen && isPlayBuild()) { hero('اختار فولدر الألعاب', 'اختار الفولدر اللي فيه ألعابك (أو اعمل فولدر جديد اسمه ZamanGames). التطبيق بيقرا الفولدر ده بس.', 'اختار الفولدر', function () { A.pickFolder(); }); return; }
     if (!state.folderChosen) { hero('محتاجين إذن واحد بس', 'عشان نعمل فولدر ZamanGames بنفسنا ونقرا الألعاب اللي بتنسخها فيه، الأندرويد هيفتحلك صفحة إعدادات: شغّل مفتاح "السماح بإدارة كل الملفات" ثم ارجع للتطبيق. بنستخدمه للألعاب بس.', 'اسمح بالإذن', function () { A.requestAutoAccess(); }, 'أو اختار فولدر بنفسي', function () { A.pickFolder(); }); return; }
     if (!allGames.length) {
@@ -246,17 +258,15 @@
       var card = el('button', 'game'); card.disabled = st === 'unsupported';
       var tile = el('div', 'tile', s.tile); tile.style.background = s.color;
       coverNodes[g.path] = tile; applyCover(tile, g.path);
-      var tx = el('div', 'gtext'); var gn = el('div', 'gname', titleOf(g.path) || g.name); nameNodes[g.path] = [gn, g.name]; tx.appendChild(gn); tx.appendChild(el('div', 'gsub ' + st, s.ar + (SUB_AR[st] ? ' - ' + SUB_AR[st] : '')));
+      var tx = el('div', 'gtext'); var gn = el('div', 'gname', titleOf(g.path) || g.name); nameNodes[g.path] = [gn, g.name]; gn.title = (titleOf(g.path) || g.name); if (gn.setAttribute) gn.setAttribute('aria-label', gn.title); tx.appendChild(gn); tx.appendChild(el('div', 'gsub ' + st, s.ar + (SUB_AR[st] ? ' - ' + SUB_AR[st] : '')));
       card.appendChild(tile); card.appendChild(tx); card.appendChild(el('div', 'play', '\u25B6'));
       card.onclick = function () { if (!card.disabled) preLaunch(g); };
       var row = el('div', 'gameRow'); row.appendChild(card);
-      var del = el('button', 'delBtn', 'حذف'); del.type = 'button';
-      del.onclick = function (ev) { ev.stopPropagation(); askDelete(g); };
-      var hid = el('button', 'delBtn hideBtn', 'إخفاء'); hid.type = 'button';
-      hid.onclick = function (ev) { ev.stopPropagation(); hideGame(g); };
+      var more = el('button', 'delBtn moreBtn', '\u22EE'); more.type = 'button'; if (more.setAttribute) more.setAttribute('aria-label', 'خيارات ' + (titleOf(g.path) || g.name));
+      more.onclick = function (ev) { ev.stopPropagation(); gameMenu(g); };
       var fav = el('button', 'delBtn favBtn' + (isFav ? ' on' : ''), isFav ? '\u2605' : '\u2606'); fav.type = 'button'; if (fav.setAttribute) { fav.setAttribute('aria-label', isFav ? 'شيل من المفضلة' : 'ضيف للمفضلة'); fav.setAttribute('aria-pressed', isFav ? 'true' : 'false'); }
       fav.onclick = function (ev) { ev.stopPropagation(); toggleFav(g.path); render(); };
-      var acts = el('div', 'rowActs'); acts.appendChild(fav); acts.appendChild(hid); acts.appendChild(del);
+      var acts = el('div', 'rowActs'); acts.appendChild(fav); acts.appendChild(more);
       row.appendChild(acts);
       games.appendChild(row);
     });
@@ -300,6 +310,17 @@
       bn.appendChild(tx); bn.appendChild(ic);
       ban.appendChild(back); ban.appendChild(bn); ban.appendChild(el('div', 'devTitle', 'ألعابك')); ban.hidden = false;
     }
+  }
+  function gameMenu(g) {
+    var old = document.getElementById('gmenu'); if (old) old.remove();
+    var w = el('div', 'delAsk'); w.id = 'gmenu'; var b = el('div', 'delBox');
+    b.appendChild(el('div', 'delQ', titleOf(g.path) || g.name));
+    var acts = el('div', 'delActs');
+    var hd = el('button', 'hidAll', 'إخفاء من القائمة (الملف يفضل زي ما هو)'); hd.onclick = function () { w.remove(); hideGame(g); };
+    var dl = el('button', 'delGo', 'حذف اللعبة من الموبايل'); dl.onclick = function () { w.remove(); askDelete(g); };
+    var no = el('button', 'delNo', 'إلغاء'); no.onclick = function () { w.remove(); };
+    acts.appendChild(hd); acts.appendChild(dl); acts.appendChild(no); b.appendChild(acts); w.appendChild(b);
+    w.onclick = function (e) { if (e.target === w) w.remove(); }; document.body.appendChild(w);
   }
   function askDelete(g) {
     var old = document.getElementById('delAsk'); if (old) old.remove();
@@ -391,7 +412,7 @@
     function draw() {
       var sys = L.systemById(chosen);
       $('preRA').hidden = !!BUILTIN[chosen];
-      $('preCore').textContent = BUILTIN[chosen] ? 'اللعبة دي هتشتغل جوه ألعاب زمان (' + sys.ar + ').' : 'اللعبة دي هتفتح بالـ Core: ' + coreName(sys) + ' (' + sys.ar + '). لازم يكون منزّل جوه RetroArch، ولو مش منزّل هتشوف شاشة سودا.';
+      $('preCore').textContent = BUILTIN[chosen] ? 'اللعبة دي هتشتغل جوه ألعاب زمان (' + sys.ar + ').' + (chosen === 'ps3' ? ' تجريبي: للموبايلات القوية بس.' : '') : 'اللعبة دي هتفتح بالـ Core: ' + coreName(sys) + ' (' + sys.ar + '). لازم يكون منزّل جوه RetroArch، ولو مش منزّل هتشوف شاشة سودا.';
       $('preWarn').hidden = true;
       var box = $('preSys'); box.textContent = '';
     }
@@ -405,7 +426,7 @@
     $('pre').hidden = false;
   }
 
-  var PLAY_ERR = { no_folder: 'اختار فولدر الألعاب الأول.', unmappable_path: 'مسار اللعبة مش مدعوم. حطها جوه فولدر الألعاب المختار.', no_builtin_core: 'المحاكي بتاع النوع ده مش موجود في النسخة دي.' };
+  var PLAY_ERR = { no_folder: 'اختار فولدر الألعاب الأول.', unmappable_path: 'مسار اللعبة مش مدعوم. حطها جوه فولدر الألعاب المختار.', ps3_preparing: 'بنجهّز PS3 (النواة ثم الفيرموير من Sony). متابعة التحميل في قايمة التنزيلات، ولما يخلص دوس تشغيل تاني.', sys_preparing: 'بنحمّل ملفات النظام للـGameCube والـWii لأول مرة. متابعة التحميل فوق، ولما يخلص دوس تشغيل تاني.', core_preparing: 'بنحمّل محاكي الجهاز ده لأول مرة. متابعة التحميل في قايمة التنزيلات، ولما يخلص دوس تشغيل تاني.', core_play: 'نسخة Google Play مبتحمّلش محاكيات إضافية. استخدم النسخة العادية للجهاز ده.', no_builtin_core: 'المحاكي بتاع النوع ده مش موجود في النسخة دي.' };
   function play(game) {
     say('');
     if (BUILTIN[game.system]) {
@@ -454,15 +475,35 @@
     else if (manualUpd) say(r && r.checked ? 'إنت على آخر إصدار.' : 'مقدرتش أفحص التحديثات. جرّب بعدين.');
     manualUpd = false; firstChk = false;
   }
+  // شريط ثابت فوق: إيه اللي بيتحمّل ونسبته (كور المحاكي أو فيرموير PS3)، من غير ما المستخدم يدوّر عليه في قايمة التنزيلات.
+  var cbTimer = 0;
+  function coreBanner(d) {
+    var b = $('dlBanner'); if (!b || !d || !d.name) return;
+    var what = d.name === 'dolphinsys' ? 'ملفات النظام للـGameCube والـWii' : d.name === 'ps3fw' ? 'فيرموير PS3 من Sony' : (d.name === 'rpcs3' ? 'محاكي PS3' : 'محاكي ' + d.name);
+    var mb = function (n) { return Math.round(n / 1048576); };
+    clearTimeout(cbTimer);
+    if (d.state === 'error') { b.textContent = 'التحميل فشل: ' + what + '. ' + (window.ZG_library && window.ZG_library.errorText ? window.ZG_library.errorText(d.code) : ''); b.className = 'dlBanner err'; b.hidden = false; cbTimer = setTimeout(function () { b.hidden = true; }, 12000); return; }
+    if (d.state === 'done') { b.textContent = 'اتحمّل ' + what + '. دوس تشغيل على اللعبة تاني.'; b.className = 'dlBanner ok'; b.hidden = false; cbTimer = setTimeout(function () { b.hidden = true; }, 8000); return; }
+    var pct = d.total > 0 ? Math.min(100, Math.floor(d.done * 100 / d.total)) : -1;
+    b.className = 'dlBanner';
+    var h = '<div class="dbT">بنحمّل ' + what + '</div><div class="dbBar"><i' + (pct < 0 ? ' class="ind"' : '') + '></i></div>';
+    if (pct >= 0) h += '<div class="dbS"><span>' + pct + '%</span><span>اتحمّل ' + mb(d.done) + ' ميجا</span><span>فاضل ' + mb(Math.max(0, d.total - d.done)) + ' ميجا</span><span>الحجم ' + mb(d.total) + ' ميجا</span></div>';
+    else h += '<div class="dbS"><span>لسه بنحسب الحجم...</span></div>';
+    b.innerHTML = h;
+    var fi = b.querySelector('.dbBar i'); if (fi) fi.style.width = (pct < 0 ? 100 : pct) + '%'; // CSP يمنع style داخل HTML، فبنحطها من JS
+    b.hidden = false;
+  }
   window.onZamanEvent = function (name, data) {
     if (name === 'covers') { refreshCovers(); return; }
-    if ((name === 'dl' || name === 'catalog') && window.ZG_libUI) { window.ZG_libUI.onEvent(name, data); return; }
+    if (name === 'core') coreBanner(data);
+    if ((name === 'dl' || name === 'catalog' || name === 'core') && window.ZG_libUI) { window.ZG_libUI.onEvent(name, data); return; }
     if (name === 'gsync') { onGoogle(data); return; }
     if (name === 'upd') onUpd(data);
     else if (name === 'update') onUpdate(data);
     else if (name === 'folder') onFolder(data);
     else if (name === 'voice' && window.ZG_searchUI) window.ZG_searchUI.onVoice(data);
-    else if (name === 'scanning') { state.scanning = true; render(); }
+    else if (name === 'scanning') { state.scanning = true; state.scanDirs = 0; state.scanGames = 0; render(); }
+    else if (name === 'scanprog') { state.scanDirs = data.dirs || 0; state.scanGames = data.games || 0; if (state.scanning && $('heroSub') && !$('hero').hidden) $('heroSub').textContent = scanText(); }
   };
   // ---- حساب Google (اختياري): مزامنة روابط الألعاب واللحظات المحفوظة ----
   var GERR = { cancelled: 'تسجيل الدخول ماكملش: الشاشة اتقفلت قبل ما جوجل يوافق. جرّب تاني، ولو ظهرتلك رسالة من جوجل ابعتلنا صورتها.', bad_redirect: 'تسجيل الدخول ماكملش. جرّب تاني.', network: 'النت واقف أو جوجل مردش. جرّب تاني.', relogin: 'جلسة جوجل خلصت، فالمزامنة وقفت. سجّل دخول تاني وهترجع.', no_token: 'جوجل ماداناش تصريح الحفظ. جرّب تاني.', gms_missing: 'خدمات Google Play مش موجودة على الموبايل ده.', gms_ui: 'معرفتش أفتح شاشة جوجل. جرّب تاني.', gms_10: 'جوجل ماقدرش يكمّل من جوا التطبيق. جرّب تاني، وهتفتحلك صفحة تسجيل الدخول بتاعة جوجل في المتصفح.', gms_12500: 'جوجل رفض الطلب. جرّب حساب تاني.', gms_12501: 'قفلت شاشة جوجل قبل ما تكمل. جرّب تاني.', gms_7: 'النت واقف. جرّب تاني.', gms_8: 'جوجل ماقدرش يكمّل من جوا التطبيق. جرّب تاني، وهتفتحلك صفحة تسجيل الدخول بتاعة جوجل في المتصفح.' };
@@ -522,23 +563,28 @@
   ['modern', 'classic', 'minimal'].forEach(function (k) { $('skin_' + k).onclick = function () { try { A.setSkin(k); } catch (e) { } drawSkin(); }; });
   $('haptics').onclick = function () { try { A.setHaptics(!A.getHaptics()); } catch (e) { } drawSkin(); };
   drawSkin();
-  $('shareLog').onclick = function () { var ok = false; try { ok = A.shareText('Zaman Games problem details\n' + A.getLog()); } catch (e) { } if (!ok) say('مقدرتش أفتح المشاركة. جرّب انسخ السجل.'); };
-  $('copyLog').onclick = function () { var ok = false; try { ok = A.copyText(A.getLog()); } catch (e) { } say(ok ? 'اتنسخ سجل الأخطاء. ابعته لنا.' : 'مقدرتش أنسخ السجل.'); };
+  function diagDraw() { var st = ['', 'on', 'test']; try { st = A.diagState().split('|'); } catch (e) { } $('diagSw').className = 'sw' + (st[1] === 'on' ? ' on' : ''); return st; }
+  $('diagSw').onclick = function () { var st = diagDraw(); try { A.setDiag(st[1] !== 'on'); } catch (e) { } diagDraw(); };
+  $('diagYes').onclick = function () { try { A.setDiag(true); } catch (e) { } $('diagAsk').hidden = true; diagDraw(); };
+  $('diagNo').onclick = function () { try { A.setDiag(false); } catch (e) { } $('diagAsk').hidden = true; diagDraw(); };
+  (function () { var st = diagDraw(); if (st[0] === '' && st[2] === 'public') $('diagAsk').hidden = false; })();
+  $('shareLog').onclick = function () { var ok = false; try { ok = A.shareLogFile(); } catch (e) { } if (!ok) say('مقدرتش أفتح المشاركة.'); };
   // تحديث التطبيق جوه التطبيق (m39): تحميل بشريط + sha256 + فتح مثبّت أندرويد، من غير متصفح
   var updReady = false, updBusy = false;
-  function fmtMB(b) { return (b / 1048576).toFixed(1) + ' MB'; }
+  function fmtMB(b) { return '\u2066' + (b / 1048576).toFixed(1) + ' MB\u2069'; }
+  function updLaterShow(on) { var l = $('updLater'); if (l) l.hidden = !on; }
   var UPD_ERR = { network: 'النت قطع. جرّب تاني.', http: 'ملف التحديث مش متاح دلوقتي.', sha: 'الملف اتحمّل بس مش مطابق (sha256). مسحناه، جرّب تاني.', bad_signature: 'الملف ده متوقّع بمفتاح مختلف عن التطبيق. مش هنثبّته.', bad_package: 'الملف ده مش نسخة أحدث من ألعاب زمان.', no_url: 'مفيش رابط تحديث.', no_sha: 'التحديث ده من غير بصمة أمان (sha256)، فمش هنثبّته.', install: 'معرفتش أفتح المثبّت.', missing: 'ملف التحديث مش موجود، جرّب تاني.' };
   function onUpd(d) {
     if (!d) return;
     var bar = $('updBar'), prog = $('updProg'), info = $('updInfo'), go = $('updGo'), fill = $('updFill');
     bar.hidden = false;
-    if (d.state === 'start') { updBusy = true; updReady = false; prog.hidden = false; fill.style.width = '0'; info.textContent = 'بنبدأ التحميل...'; go.disabled = true; go.textContent = 'بيحمّل...'; }
-    else if (d.state === 'progress') { prog.hidden = false; var p = d.total > 0 ? Math.min(100, Math.round(d.done * 100 / d.total)) : 0; fill.style.width = (d.total > 0 ? p : 50) + '%'; info.textContent = (d.total > 0 ? p + '% - ' + fmtMB(d.done) + ' من ' + fmtMB(d.total) : fmtMB(d.done)); }
+    if (d.state === 'start') { updBusy = true; updReady = false; prog.hidden = false; fill.style.width = '0'; updLaterShow(false); info.textContent = 'بنبدأ التحميل...'; go.disabled = true; go.textContent = 'بيحمّل...'; }
+    else if (d.state === 'progress') { prog.hidden = false; var p = d.total > 0 ? Math.min(100, Math.round(d.done * 100 / d.total)) : 0; fill.style.width = (d.total > 0 ? p : 50) + '%'; updLaterShow(false); info.textContent = (d.total > 0 ? '\u2066' + p + '%\u2069 - اتحمّل ' + fmtMB(d.done) + ' من ' + fmtMB(d.total) + '. استنى لحد ما يخلص.' : 'اتحمّل ' + fmtMB(d.done)); }
     else if (d.state === 'verifying') { fill.style.width = '100%'; info.textContent = 'بنتأكد من الملف (sha256)...'; }
-    else if (d.state === 'ready') { addNote('اتحمّل التحديث واتأكدنا منه. جاهز للتثبيت.', 'ok'); updReady = true; info.textContent = 'اتحمّل واتأكدنا منه.'; }
-    else if (d.state === 'installing') { updBusy = false; go.disabled = false; go.textContent = 'ثبّت دلوقتي'; info.textContent = 'ادوس "تثبيت" في شاشة أندرويد.'; }
+    else if (d.state === 'ready') { updLaterShow(true); addNote('اتحمّل التحديث واتأكدنا منه. جاهز للتثبيت.', 'ok'); updReady = true; info.textContent = 'اتحمّل واتأكدنا منه.'; }
+    else if (d.state === 'installing') { updLaterShow(true); updBusy = false; go.disabled = false; go.textContent = 'ثبّت دلوقتي'; info.textContent = 'ادوس "تثبيت" في شاشة أندرويد.'; }
     else if (d.state === 'need_perm') { updBusy = false; go.disabled = false; go.textContent = 'ثبّت دلوقتي'; info.textContent = 'أندرويد محتاج إذنك مرة واحدة: فعّل "السماح من هذا المصدر" في الشاشة اللي فتحت، وارجع هنا وادوس "ثبّت دلوقتي".'; }
-    else if (d.state === 'error') { addNote('التحديث فشل: ' + (UPD_ERR[d.code] || 'ماكملش') , 'err'); updBusy = false; go.disabled = false; go.textContent = updReady ? 'ثبّت دلوقتي' : 'جرّب تاني'; prog.hidden = true; info.textContent = UPD_ERR[d.code] || 'التحديث ماكملش.'; }
+    else if (d.state === 'error') { updLaterShow(true); addNote('التحديث فشل: ' + (UPD_ERR[d.code] || 'ماكملش') , 'err'); updBusy = false; go.disabled = false; go.textContent = updReady ? 'ثبّت دلوقتي' : 'جرّب تاني'; prog.hidden = true; info.textContent = UPD_ERR[d.code] || 'التحديث ماكملش.'; }
   }
   $('updGo').onclick = function () { if (updBusy) return; if (updReady) A.installUpdate(); else A.startUpdate(); };
   function notifOff() { try { return A.notifState() === 'off'; } catch (e) { return false; } }

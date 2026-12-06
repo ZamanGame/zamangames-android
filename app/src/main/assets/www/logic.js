@@ -6,7 +6,7 @@
   var C = (typeof require === 'function') ? require('../../../../../shared/capability.js') : root.ZG_capability;
 
   // Rules for systems capability.js does not rate yet. Estimates, not measured on phones.
-  var EXTRA_RULES = { atari: { full: 'low', min: 'low' }, dc: { full: 'high', min: 'mid' } };
+  var EXTRA_RULES = { atari: { full: 'low', min: 'low' }, dc: { full: 'high', min: 'mid' }, ps3: { full: 'high', min: 'low' }, ps2: { full: 'high', min: 'mid' }, gc: { full: 'high', min: 'mid' }, wii: { full: 'high', min: 'mid' }, saturn: { full: 'mid', min: 'low' } };
 
   // One rule table per system: the shared capability.js wins (looked up by our id, then by the Windows id
   // ps1/ds); EXTRA_RULES only fills systems the shared table does not rate.
@@ -74,7 +74,7 @@
       else if (hint) sys = cands.filter(function (s) { return s.id === hint; })[0] || null;
       else if (unique.length === 1 && ext !== 'bin' && ext !== 'iso' && ext !== 'chd' && ext !== 'pbp') sys = unique[0];
       if (sys && sys.id === 'psx' && ext === 'bin') sys = null;     // track file of a .cue
-      if (!sys) { ignored++; if (/^(iso|chd|pbp)$/.test(ext) && ask.length < 5) ask.push({ name: f.name, path: f.path }); return; }
+      if (!sys) { ignored++; if (/^(iso|chd|pbp|cso|zso)$/.test(ext) && ask.length < 5) ask.push({ name: f.name, path: f.path }); return; }
       games.push({ name: cleanTitle(baseOf(f.name)), system: sys.id, path: f.path });
     });
     games.sort(function (a, b) { return a.name.localeCompare(b.name); });

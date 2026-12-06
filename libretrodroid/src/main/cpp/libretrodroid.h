@@ -132,10 +132,15 @@ public:
     void setAudioEnabled(bool enabled);
 
     std::string getAudioStats();
+    std::string getVideoStats() { return videoStats() + " " + getTimingStats(); }
 
     long getEmuFrames() { return emuFrames; }
 
     std::atomic<long> emuFrames{0};
+    std::string getTimingStats();
+    std::atomic<long long> runUs{0}, renderUs{0}, syncUs{0};
+    std::atomic<long> stepCount{0}, requestedCount{0}, renderCount{0};
+    std::atomic<long long> runMaxUs{0};
 
     void setShaderConfig(ShaderManager::Config shaderConfig);
 

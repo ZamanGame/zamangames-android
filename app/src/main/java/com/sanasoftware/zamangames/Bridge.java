@@ -105,7 +105,7 @@ public class Bridge {
         "https://www.retroarch.com/?page=platforms",
         "https://f-droid.org/packages/com.retroarch/",
         "https://docs.libretro.com/guides/install-android/",
-        "https://github.com/ZamanGame/zaman-cores/releases/latest",
+        "https://github.com/ZamanGame/zamangames-releases/releases",
         // free/homebrew source pages the library's "حمّل" opens for systems with no direct link (kept in step with HOMEBREW in features/library.js, checked by test/library.test.js)
         "https://github.com/retrobrews/nes-games",
         "https://github.com/retrobrews/snes-games",
@@ -199,8 +199,16 @@ public class Bridge {
         } catch (Exception e) { return fail("mkdir_failed", e); }
     }
 
+    private volatile int scanDirs = 0; private volatile long scanTickAt = 0;
+    /** Progress while folders are listed: how many folders looked at and how many game files found so far (the total is not known up front). */
+    private void scanTick(JSONArray out) {
+        scanDirs++;
+        long now = System.currentTimeMillis();
+        if (now - scanTickAt > 300) { scanTickAt = now; emit("scanprog", "{\"dirs\":" + scanDirs + ",\"games\":" + out.length() + "}"); }
+    }
+
     private void scanDirectAsync() {
-        final int gen = ++scanGen;
+        final int gen = ++scanGen; scanDirs = 0;
         emit("scanning", "{}");
         pool.execute(() -> {
             try {
@@ -220,6 +228,7 @@ public class Bridge {
 
     private void walkDirect(File dir, int depth, JSONArray out, boolean[] truncated, int gen) throws JSONException {
         if (depth > MAX_DEPTH || truncated[0] || gen != scanGen) return;
+        scanTick(out);
         File[] list = dir.listFiles();
         if (list == null) return;
         for (File f : list) {
@@ -303,7 +312,7 @@ public class Bridge {
     }
 
     private void scanAsync(final Uri tree) {
-        final int gen = ++scanGen;
+        final int gen = ++scanGen; scanDirs = 0;
         emit("scanning", "{}");
         pool.execute(() -> {
             String json = listFolder(tree, gen);
@@ -317,6 +326,17 @@ public class Bridge {
             } catch (Exception ignored) { ZgLog.w("bridge", "ignored error at line 301", ignored); }
             emit("folder", json);
         });
+    }
+
+    /** First start after an install attempt: says whether the installed version is the one the update aimed at. */
+    static void confirmPendingUpdate(Context c) {
+        try {
+            android.content.SharedPreferences p = c.getSharedPreferences("zaman", Context.MODE_PRIVATE);
+            int want = p.getInt("updPendingCode", 0); if (want == 0) return;
+            int have = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionCode;
+            ZgLog.w("update", "UPDATE_VERSION_CONFIRMED tx=" + p.getString("updPendingTx", "") + " from_code=" + p.getInt("updFromCode", 0) + " target_code=" + want + " installed_code=" + have + " success=" + (have >= want));
+            p.edit().remove("updPendingCode").remove("updPendingTx").remove("updFromCode").commit();
+        } catch (Throwable e) { ZgLog.w("update", "confirm failed: " + e.getClass().getSimpleName()); }
     }
 
     private android.content.SharedPreferences prefs() { return activity.getSharedPreferences("zaman", Context.MODE_PRIVATE); }
@@ -349,6 +369,7 @@ public class Bridge {
 
     private void walk(Uri tree, String docId, int depth, JSONArray out, boolean[] truncated, int gen) throws JSONException {
         if (depth > MAX_DEPTH || truncated[0] || gen != scanGen) return;
+        scanTick(out);
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
         String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE};
@@ -424,8 +445,47 @@ public class Bridge {
         return true;
     }
 
-    // ---- update notice (manifest.json of ZamanGame/zaman-cores; cores stay inside the APK) ----
+    /** Diagnostics consent: "yes" / "no" / "" (not asked). enabled = what is effective now (test builds default on). */
+    @JavascriptInterface
+    public String diagState() { return Diag.choice(activity) + "|" + (Diag.enabled(activity) ? "on" : "off") + "|" + (Diag.isTestBuild() ? "test" : "public"); }
+
+    @JavascriptInterface
+    public void setDiag(boolean on) { Diag.setChoice(activity, on); if (on) Diag.flush(activity); }
+
+    /** Writes the full log (header, summary of the latest crash/exit lines, then everything) to a .txt file and shares it as an attachment. */
+    @JavascriptInterface
+    public boolean shareLogFile() {
+        try {
+            String all = ZgLog.readAll(activity);
+            StringBuilder sum = new StringBuilder();
+            java.util.ArrayDeque<String> hit = new java.util.ArrayDeque<>();
+            for (String l : all.split("\n")) if (l.contains(" EXIT ") || l.contains(" NATIVE ") || l.contains(" CRASH") || l.contains(" TOMB ") || l.contains(" ANR ")) { hit.add(l.length() > 300 ? l.substring(0, 300) : l); if (hit.size() > 15) hit.removeFirst(); }
+            for (String l : hit) sum.append(l).append('\n');
+            String head = "Zaman Games " + getVersion() + " (vc " + vcode() + ") | Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ") | "
+                + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " | abi " + android.os.Build.SUPPORTED_ABIS[0] + "\n";
+            String text = head + "\n== آخر حالات الخروج/الكراش ==\n" + (sum.length() == 0 ? "(مفيش)\n" : sum.toString()) + "\n== السجل الكامل ==\n" + all;
+            File dir = new File(activity.getCacheDir(), "updates"); dir.mkdirs();
+            final File f = new File(dir, "zaman-games-log.txt");
+            java.nio.file.Files.write(f.toPath(), text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            activity.runOnUiThread(() -> {
+                try {
+                    Uri u = androidx.core.content.FileProvider.getUriForFile(activity, "com.sanasoftware.zamangames.fileprovider", f);
+                    Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, u).putExtra(Intent.EXTRA_SUBJECT, "Zaman Games log").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    activity.startActivity(Intent.createChooser(i, "ابعت السجل").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                } catch (Exception e) { ZgLog.w("log", "share failed", e); }
+            });
+            return true;
+        } catch (Exception e) { ZgLog.w("log", "share file failed", e); return false; }
+    }
+
+    // ---- update notice (manifest.json of ZamanGame/zamangames-releases; cores stay inside the APK) ----
     private volatile String updateUrl, updateSha = "";
+    private volatile String updTx = "", lastChk = "";
+    private volatile int updCode = 0;
+    private volatile int lastProgBucket = -1;
+    /** One structured line per step of the update transaction (check, compare, download, hash, package, signer, install, confirm). */
+    private void utx(String ev, String kv) { ZgLog.w("update", ev + " tx=" + updTx + " " + kv); }
+    private static String shortHex(String h) { return h == null ? "" : (h.length() > 12 ? h.substring(0, 12) : h); }
     private final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean(false);
 
     /** Checks at most every 45 seconds unless force. Silent on any failure (offline, 404, bad JSON). The result arrives as an "update" event. */
@@ -438,22 +498,46 @@ public class Bridge {
         pool.execute(() -> {
             try {
                 java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(UpdateCheck.MANIFEST_URL).openConnection();
-                c.setConnectTimeout(8000); c.setReadTimeout(8000); c.setInstanceFollowRedirects(true); c.setUseCaches(false); c.setRequestProperty("Cache-Control", "no-cache");
-                if (c.getResponseCode() != 200) { emit("update", "{\"newer\":false,\"checked\":false}"); return; }
+                c.setConnectTimeout(5000); c.setReadTimeout(5000); c.setInstanceFollowRedirects(true); c.setUseCaches(false); c.setRequestProperty("Cache-Control", "no-cache");
+                final long tChk = System.currentTimeMillis();
+                final int http = c.getResponseCode();
+                if (http != 200) { String sg = "http" + http; if (!sg.equals(lastChk)) { lastChk = sg; utx("UPDATE_METADATA_RECEIVED", "http=" + http + " host=" + c.getURL().getHost() + " success=false"); } emit("update", "{\"newer\":false,\"checked\":false}"); return; }
                 java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
                 try (java.io.InputStream in = c.getInputStream()) {
                     byte[] buf = new byte[4096]; int n, tot = 0;
                     while ((n = in.read(buf)) > 0) { tot += n; if (tot > 200_000) throw new java.io.IOException("too big"); bo.write(buf, 0, n); }
                 }
                 int code = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode;
-                JSONObject r = UpdateCheck.parse(bo.toString("UTF-8"), code);
+                // A 200 with an HTML error page or a rate limit notice is not a manifest: say so instead of reporting "not newer".
+                String bodyTxt = bo.toString("UTF-8");
+                String ctype = String.valueOf(c.getContentType());
+                String head = bodyTxt.trim();
+                if (head.length() > 100) head = head.substring(0, 100);
+                // GitHub serves the manifest as application/octet-stream, so the body itself decides: a JSON object or nothing.
+                if (!head.startsWith("{")) {
+                    String sg = "shape|" + ctype;
+                    if (!sg.equals(lastChk)) { lastChk = sg; utx("UPDATE_METADATA_REJECTED", "http=200 bytes=" + bo.size() + " ms=" + (System.currentTimeMillis() - tChk) + " ctype=" + ctype + " head=" + head.replaceAll("\s+", " ")); }
+                    emit("update", "{\"newer\":false,\"checked\":false}");
+                    return;
+                }
+                JSONObject r = UpdateCheck.parse(bodyTxt, code);
                 try { CoreStore.syncRemote(activity.getApplicationContext()); } catch (Exception ignored) { }
                 p.edit().putLong("updLast", System.currentTimeMillis()).apply();
-                if (r.optBoolean("newer")) { updateUrl = r.optString("url"); updateSha = r.optString("sha256", ""); }
+                if (r.optBoolean("newer")) {
+                    updateUrl = r.optString("url"); updateSha = r.optString("sha256", "");
+                    if (r.optInt("code") != updCode || updTx.isEmpty()) { updCode = r.optInt("code"); updTx = Long.toHexString(System.nanoTime() & 0xffffffffL); }
+                }
+                String sg = code + "|" + r.optInt("code") + "|" + r.optBoolean("newer");
+                if (!sg.equals(lastChk)) {
+                    lastChk = sg;
+                    utx("UPDATE_METADATA_RECEIVED", "http=200 bytes=" + bo.size() + " ms=" + (System.currentTimeMillis() - tChk) + " success=true");
+                    utx("UPDATE_VERSION_COMPARE", "installed_code=" + code + " remote_code=" + r.optInt("code") + " remote_name=" + r.optString("name") + " newer=" + r.optBoolean("newer") + " sha_in_manifest=" + (updateSha.length() == 64) + " url_host=" + (updateUrl == null ? "" : Uri.parse(updateUrl).getHost()));
+                }
                 r.put("checked", true);
                 emit("update", r.toString());
             } catch (Exception e) {
                 ZgLog.w("update", "check failed: " + e.getClass().getSimpleName());
+                String sg = "exc" + e.getClass().getSimpleName(); if (!sg.equals(lastChk)) { lastChk = sg; utx("UPDATE_CHECK_FAILED", "exc=" + e.getClass().getName() + " msg=" + String.valueOf(e.getMessage())); }
                 emit("update", "{\"newer\":false,\"checked\":false}");
             }
         });
@@ -469,7 +553,14 @@ public class Bridge {
 
     // ---- in-app update: download with progress, check sha256 from the manifest, open the Android installer (m39) ----
     private File updateFile() { File d = new File(activity.getCacheDir(), "updates"); d.mkdirs(); return new File(d, "zamangames-update.apk"); }
-    private void upd(String json) { emit("upd", json); }
+    private void upd(String json) {
+        try {
+            JSONObject j = new JSONObject(json); String st = j.optString("state");
+            if ("progress".equals(st)) { long t = j.optLong("total"), d = j.optLong("done"); int b = t > 0 ? (int) (d * 4 / t) : 0; if (b != lastProgBucket) { lastProgBucket = b; utx("UPDATE_DOWNLOAD_PROGRESS", "done=" + d + " total=" + t); } }
+            else utx("UPDATE_STATE", "state=" + st + (j.has("code") ? " code=" + j.optString("code") : "") + (j.has("total") ? " bytes=" + j.optLong("total") : ""));
+        } catch (Exception ignored) { }
+        emit("upd", json);
+    }
 
     @JavascriptInterface
     public void startUpdate() {
@@ -477,47 +568,118 @@ public class Bridge {
         if (url == null || !url.startsWith(UpdateCheck.URL_PREFIX)) { upd("{\"state\":\"error\",\"code\":\"no_url\"}"); return; }
         if (sha == null || sha.length() != 64) { upd("{\"state\":\"error\",\"code\":\"no_sha\"}"); return; }
         if (!updating.compareAndSet(false, true)) return;
+        if (updTx.isEmpty()) updTx = Long.toHexString(System.nanoTime() & 0xffffffffL);
+        lastProgBucket = -1;
+        utx("UPDATE_DOWNLOAD_BEGIN", "url_host=" + Uri.parse(url).getHost() + " target_code=" + updCode + " sdk=" + android.os.Build.VERSION.SDK_INT + " free_mb=" + (activity.getCacheDir().getUsableSpace() >> 20));
         dlPool.execute(() -> {
+            try {
+                for (int attempt = 1; attempt <= 6; attempt++) {
+                    boolean[] retry = {false};
+                    updateOnce(url, sha, retry);
+                    if (!retry[0]) return;
+                    if (attempt == 6) { upd("{\"state\":\"error\",\"code\":\"network\"}"); return; }
+                    ZgLog.w("update", "connection dropped, retry " + attempt + " of 5 (continues from the saved part)");
+                    try { Thread.sleep(2000L * attempt); } catch (InterruptedException ie) { upd("{\"state\":\"error\",\"code\":\"network\"}"); return; }
+                }
+            } finally { updating.set(false); }
+        });
+    }
+
+    /** One download pass. Sets retry[0] when the network dropped mid-way (the partial file stays and the next pass resumes from it). Emits its own error states otherwise. */
+    private void updateOnce(final String url, final String sha, final boolean[] retry) {
+        {
             File out = updateFile();
+            File part = new File(out.getParentFile(), "zamangames-update.part"), tag = new File(out.getParentFile(), "zamangames-update.tag");
             try {
                 out.delete();
+                // resume: keep the partial file only if it belongs to this exact url + sha256
+                String want = url + "\n" + sha;
+                String have = ""; try { have = new String(java.nio.file.Files.readAllBytes(tag.toPath()), "UTF-8"); } catch (Exception ignored) { }
+                if (!have.equals(want)) { part.delete(); java.nio.file.Files.write(tag.toPath(), want.getBytes("UTF-8")); }
+                long have0 = part.isFile() ? part.length() : 0;
                 upd("{\"state\":\"start\"}");
-                String cur = url;
+                // a parallel download that was cut off earlier continues in parallel
+                if (new File(out.getParentFile(), "zamangames-update.pstate").exists() && runParallel(url, out, part, tag, sha)) return;
+                String cur = url; final long t0 = System.currentTimeMillis(); int hops = 0;
                 java.net.HttpURLConnection c = null;
                 for (int i = 0; i < 6; i++) {
                     if (!cur.startsWith("https://")) throw new java.io.IOException("scheme");
                     c = (java.net.HttpURLConnection) new java.net.URL(cur).openConnection();
                     c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(20000);
                     c.setRequestProperty("Accept-Encoding", "identity"); c.setRequestProperty("User-Agent", "ZamanGames-Android");
+                    if (have0 > 0) c.setRequestProperty("Range", "bytes=" + have0 + "-");
                     int code = c.getResponseCode();
-                    if (code >= 300 && code < 400) { String loc = c.getHeaderField("Location"); c.disconnect(); if (loc == null) throw new java.io.IOException("redirect"); cur = new java.net.URL(new java.net.URL(cur), loc).toString(); c = null; continue; }
+                    if (code >= 300 && code < 400) { String loc = c.getHeaderField("Location"); c.disconnect(); hops++; if (loc == null) throw new java.io.IOException("redirect"); cur = new java.net.URL(new java.net.URL(cur), loc).toString(); c = null; continue; }
                     break;
                 }
-                if (c == null || c.getResponseCode() != 200) { upd("{\"state\":\"error\",\"code\":\"http\"}"); return; }
-                long total = c.getContentLengthLong(), done = 0, last = 0;
+                if (c == null) { upd("{\"state\":\"error\",\"code\":\"http\"}"); return; }
+                int rc = c.getResponseCode();
+                if (rc == 416) { part.delete(); upd("{\"state\":\"error\",\"code\":\"network\"}"); return; }   // stale partial: next try starts clean
+                if (rc != 200 && rc != 206) { upd("{\"state\":\"error\",\"code\":\"http\"}"); return; }
+                boolean resumed = rc == 206 && have0 > 0;
                 java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-                try (java.io.InputStream in = c.getInputStream(); java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
-                    byte[] buf = new byte[1 << 16]; int n;
+                long done = 0;
+                if (resumed) { try (java.io.InputStream pin = new java.io.FileInputStream(part)) { byte[] hb = new byte[1 << 16]; int hn; while ((hn = pin.read(hb)) > 0) { md.update(hb, 0, hn); done += hn; } } }
+                final long ttfb = System.currentTimeMillis() - t0, tBody = System.currentTimeMillis(), done0 = done; final String dlHost = c.getURL().getHost(); final int dlHops = hops;
+                boolean switchToParallel = false;
+                long total = (resumed ? done : 0) + c.getContentLengthLong(), last = 0;
+                try (java.io.InputStream in = c.getInputStream(); java.io.FileOutputStream fo = new java.io.FileOutputStream(part, resumed)) {
+                    byte[] buf = new byte[1 << 18]; int n;
                     while ((n = in.read(buf)) > 0) {
                         fo.write(buf, 0, n); md.update(buf, 0, n); done += n;
                         long now = System.currentTimeMillis();
                         if (now - last > 250) { last = now; upd("{\"state\":\"progress\",\"done\":" + done + ",\"total\":" + total + "}"); }
+                        // slow single connection (under 3 MB/s after 4 s, and plenty left): switch to 4 parallel connections
+                        if (!noParallel && now - tBody > 4000 && (done - done0) * 1000f / (now - tBody) < 3_000_000f && total - done > 8_000_000L) { switchToParallel = true; break; }
                     }
                 }
+                if (switchToParallel) {
+                    ZgLog.w("update", "single connection slow (" + String.format(java.util.Locale.US, "%.2f", (done - done0) * 1000f / Math.max(1, System.currentTimeMillis() - tBody) / 1048576f) + " MB/s ttfb=" + ttfb + "ms): trying 4 parallel connections");
+                    if (runParallel(url, out, part, tag, sha)) return;
+                    noParallel = true; retry[0] = true; return;
+                }
+                Diag.download(activity, "update", dlHost, done - done0, ttfb, System.currentTimeMillis() - tBody, dlHops);
+                if (total > 0 && done != total) { retry[0] = true; return; }   // partial stays, next pass resumes
+                { StringBuilder hx0 = new StringBuilder(); for (byte b : md.digest()) hx0.append(String.format("%02x", b)); finishUpdate(out, part, tag, sha, hx0.toString(), done); }
+            } catch (Exception e) {
+                ZgLog.w("update", "download failed: " + e.getClass().getSimpleName() + " " + e.getMessage(), e);
+                if (e instanceof java.io.IOException) retry[0] = true; else upd("{\"state\":\"error\",\"code\":\"network\"}");
+            }
+        }
+    }
+
+    private volatile boolean noParallel;
+
+    /** Downloads with 4 connections. True when it finished the whole update flow (success or a reported error); false when the server has no ranges. Network trouble: marks a retry through the exception. */
+    private boolean runParallel(String url, File out, File part, File tag, String sha) throws Exception {
+        File pst = new File(out.getParentFile(), "zamangames-update.pstate");
+        final long tp0 = System.currentTimeMillis();
+        long pt = ParallelDl.fetch(url, part, pst, 4, (d, t) -> upd("{\"state\":\"progress\",\"done\":" + d + ",\"total\":" + t + "}"));
+        if (pt <= 0) return false;
+        Diag.download(activity, "update-parallel4", new java.net.URL(url).getHost(), pt, 0, System.currentTimeMillis() - tp0, 0);
+        java.security.MessageDigest pm = java.security.MessageDigest.getInstance("SHA-256");
+        try (java.io.InputStream pin = new java.io.FileInputStream(part)) { byte[] hb = new byte[1 << 18]; int hn; while ((hn = pin.read(hb)) > 0) pm.update(hb, 0, hn); }
+        StringBuilder ph = new StringBuilder(); for (byte b : pm.digest()) ph.append(String.format("%02x", b));
+        finishUpdate(out, part, tag, sha, ph.toString(), pt);
+        return true;
+    }
+
+    /** After the whole file is on disk: move it into place, check sha256, package name, version and signer, then start the install. */
+    private void finishUpdate(File out, File part, File tag, String sha, String gotSha, long done) throws Exception {
+                if (!part.renameTo(out)) throw new java.io.IOException("rename");
+                tag.delete();
                 upd("{\"state\":\"verifying\",\"done\":" + done + ",\"total\":" + done + "}");
-                StringBuilder hx = new StringBuilder(); for (byte b : md.digest()) hx.append(String.format("%02x", b));
-                if (!hx.toString().equals(sha)) { out.delete(); upd("{\"state\":\"error\",\"code\":\"sha\"}"); return; }
+                utx("UPDATE_HASH_VERIFY", "bytes=" + done + " expected=" + shortHex(sha) + " got=" + shortHex(gotSha) + " match=" + gotSha.equals(sha));
+                if (!gotSha.equals(sha)) { out.delete(); part.delete(); tag.delete(); upd("{\"state\":\"error\",\"code\":\"sha\"}"); return; }
                 android.content.pm.PackageInfo pi = activity.getPackageManager().getPackageArchiveInfo(out.getAbsolutePath(), 0);
                 int curCode = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode;
+                utx("UPDATE_PACKAGE_VERIFY", "parsed=" + (pi != null) + " package=" + (pi == null ? "" : pi.packageName) + " apk_code=" + (pi == null ? -1 : pi.versionCode) + " installed_code=" + curCode);
                 if (pi == null || !activity.getPackageName().equals(pi.packageName) || pi.versionCode <= curCode) { out.delete(); upd("{\"state\":\"error\",\"code\":\"bad_package\"}"); return; }
-                if (!sameSigner(out)) { out.delete(); ZgLog.w("update", "signer mismatch", null); upd("{\"state\":\"error\",\"code\":\"bad_signature\"}"); return; }
+                boolean signerOk = sameSigner(out);
+                utx("UPDATE_SIGNER_VERIFY", "same_signer=" + signerOk);
+                if (!signerOk) { out.delete(); ZgLog.w("update", "signer mismatch", null); upd("{\"state\":\"error\",\"code\":\"bad_signature\"}"); return; }
                 upd("{\"state\":\"ready\"}");
                 installUpdate();
-            } catch (Exception e) {
-                ZgLog.w("update", "download failed", e);
-                upd("{\"state\":\"error\",\"code\":\"network\"}");
-            } finally { updating.set(false); }
-        });
     }
 
     /** True when the downloaded APK is signed by the same certificate as the installed app. */
@@ -545,21 +707,28 @@ public class Bridge {
             try {
                 File f = updateFile();
                 if (!f.isFile()) { upd("{\"state\":\"error\",\"code\":\"missing\"}"); return; }
-                if (android.os.Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
+                boolean canInst = android.os.Build.VERSION.SDK_INT < 26 || activity.getPackageManager().canRequestPackageInstalls();
+                utx("UPDATE_INSTALL_REQUEST", "canRequestPackageInstalls=" + canInst + " sdk=" + android.os.Build.VERSION.SDK_INT + " file_bytes=" + f.length());
+                if (!canInst) {
                     upd("{\"state\":\"need_perm\"}");
                     activity.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
                     return;
                 }
                 Uri u = androidx.core.content.FileProvider.getUriForFile(activity, "com.sanasoftware.zamangames.fileprovider", f);
                 Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                prefs().edit().putInt("updPendingCode", updCode).putString("updPendingTx", updTx).putInt("updFromCode", activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode).commit();
                 activity.startActivity(i);
+                utx("UPDATE_INSTALL_LAUNCHED", "intent=ACTION_VIEW target_code=" + updCode);
                 upd("{\"state\":\"installing\"}");
-            } catch (Exception e) { ZgLog.w("update", "install failed", e); upd("{\"state\":\"error\",\"code\":\"install\"}"); }
+            } catch (Exception e) { utx("UPDATE_INSTALL_RESULT", "success=false exc=" + e.getClass().getName() + " msg=" + String.valueOf(e.getMessage())); ZgLog.w("update", "install failed", e); upd("{\"state\":\"error\",\"code\":\"install\"}"); }
         });
     }
 
     // ---- own player (LibretroDroid, cores inside the APK) ----
     /** System id -> core file name inside the APK (lib<core>_libretro_android.so). Keep in sync with jniLibs. */
+    /** Heavy cores that are not bundled and not downloaded until the user opens a game of that system. */
+    static final java.util.Map<String, String> ON_DEMAND = new java.util.HashMap<>();
+    static { ON_DEMAND.put("ps3", "rpcs3"); ON_DEMAND.put("ps2", "play"); ON_DEMAND.put("gc", "dolphin"); ON_DEMAND.put("wii", "dolphin"); ON_DEMAND.put("saturn", "yabause"); }
     static final java.util.Map<String, String> BUILTIN = new java.util.HashMap<>();
     static {
         BUILTIN.put("nes", "fceumm"); BUILTIN.put("snes", "snes9x"); BUILTIN.put("gba", "mgba"); BUILTIN.put("psx", "pcsx_rearmed");
@@ -590,24 +759,82 @@ public class Bridge {
         return true;
     }
 
+    private boolean ps3Busy = false;
+    /** PS3 (alpha, heavy phones only): fetch the RPCS3 core, then the newest firmware from Sony's server (also re-checked once per app run), one after the other. Progress goes out as "core" events. */
+    private static boolean ps3FwChecked = false;
+    private synchronized void prepPs3() {
+        if (ps3Busy) return;
+        ps3Busy = true;
+        Thread t = new Thread(() -> {
+            try {
+                final Context ctx = activity.getApplicationContext();
+                if (CoreStore.pick(ctx, "rpcs3") == null) {
+                    emit("core", coreEv("rpcs3", "start", 0, 0, null));
+                    String json = CoreStore.fetchRemote(); CoreStore.Entry en = null;
+                    if (json != null) for (CoreStore.Entry x : CoreStore.parse(json)) if (x.name.equals("rpcs3")) en = x;
+                    if (en == null) { emit("core", coreEv("rpcs3", "error", 0, 0, json == null ? "network" : "not_published")); return; }
+                    final long[] last = {0};
+                    String r = CoreStore.install(ctx, en, (d, tt) -> { long now = System.currentTimeMillis(); if (now - last[0] > 400) { last[0] = now; emit("core", coreEv("rpcs3", "progress", d, tt, null)); } });
+                    if (!(r.equals("ok") || r.equals("same"))) { emit("core", coreEv("rpcs3", "error", 0, 0, CoreStore.errorCode(r))); return; }
+                    emit("core", coreEv("rpcs3", "done", en.size, en.size, null));
+                }
+                final boolean had = Ps3Firmware.present(ctx);
+                if (!had) emit("core", coreEv("ps3fw", "start", 0, 0, null));
+                String r = Ps3Firmware.install(ctx, (d, tt) -> emit("core", coreEv("ps3fw", "progress", d, tt, null)));
+                ps3FwChecked = true;
+                if (r.equals("ok") || (r.equals("have") && !had)) emit("core", coreEv("ps3fw", "done", 1, 1, null));
+                else if (!r.equals("have")) { ZgLog.w("ps3fw", "install -> " + r); if (!had) emit("core", coreEv("ps3fw", "error", 0, 0, Ps3Firmware.errorCode(r))); }
+            } catch (Exception e) { ZgLog.w("ps3", "prep failed", e); }
+            finally { ps3Busy = false; }
+        });
+        t.start();
+    }
+
+    private static volatile boolean dolBusy = false;
+    /** GameCube / Wii: fetch the Dolphin Sys data folder once, with a progress card. */
+    private void prepDolphinSys() {
+        if (dolBusy) return; dolBusy = true;
+        final Context ctx = activity.getApplicationContext();
+        new Thread(() -> {
+            try {
+                emit("core", coreEv("dolphinsys", "start", 0, 0, null));
+                final long[] last = {0};
+                String r = DolphinSys.install(ctx, (d, tt) -> emit("core", coreEv("dolphinsys", "progress", d, tt, null)));
+                if (r.equals("ok") || r.equals("have")) emit("core", coreEv("dolphinsys", "done", 1, 1, null));
+                else { ZgLog.w("dolphinsys", "install -> " + r); emit("core", coreEv("dolphinsys", "error", 0, 0, DolphinSys.errorCode(r))); }
+            } catch (Exception e) { ZgLog.w("dolphinsys", "prep failed", e); }
+            finally { dolBusy = false; }
+        }).start();
+    }
+
     private static String coreEv(String name, String state, long done, long total, String code) {
         try { JSONObject o = new JSONObject().put("name", name).put("state", state).put("done", done).put("total", total); if (code != null) o.put("code", code); return o.toString(); } catch (Exception e) { return "{}"; }
     }
 
     @JavascriptInterface
-    public String builtinSystems() { java.util.Set<String> k = new java.util.HashSet<>(BUILTIN.keySet()); k.addAll(CoreStore.extraSystems(activity).keySet()); return new JSONArray(k).toString(); }
+    public String builtinSystems() { java.util.Set<String> k = new java.util.HashSet<>(BUILTIN.keySet()); k.addAll(CoreStore.extraSystems(activity).keySet()); k.addAll(ON_DEMAND.keySet()); return new JSONArray(k).toString(); }
 
     @JavascriptInterface
     public String playBuiltin(String path, String system, String name) {
         try {
             String core = BUILTIN.get(system);
             if (core == null) core = CoreStore.extraSystems(activity).get(system);
+            if (core == null) core = ON_DEMAND.get(system);
+            if ("ps3".equals(system) && CoreStore.pick(activity, "rpcs3") == null || "ps3".equals(system) && !Ps3Firmware.present(activity)) { prepPs3(); return "{\"ok\":false,\"error\":\"ps3_preparing\"}"; }
+            if ("ps3".equals(system) && !ps3FwChecked) prepPs3();   // firmware already here: once per app run, quietly ask Sony for a newer build while the game starts
             if (core == null) return "{\"ok\":false,\"error\":\"no_builtin_core\"}";
+            if (!"ps3".equals(system) && ON_DEMAND.containsKey(system) && BUILTIN.get(system) == null && CoreStore.pick(activity, core) == null) {   // PS2 / GameCube / Wii / Saturn: core comes from the mirror the first time
+                if (BuildConfigPlay.on()) return "{\"ok\":false,\"error\":\"core_play\"}";
+                installCore(core);
+                return "{\"ok\":false,\"error\":\"core_preparing\"}";
+            }
+            if (("gc".equals(system) || "wii".equals(system)) && !BuildConfigPlay.on() && !DolphinSys.present(activity)) { prepDolphinSys(); return "{\"ok\":false,\"error\":\"sys_preparing\"}"; }
             String tree = hasAllFiles() && prefs().getBoolean("auto", false) ? DIRECT : prefs().getString(PREF_TREE, null);
             if (tree == null) return "{\"ok\":false,\"error\":\"no_folder\"}";
             if (path == null || PlayerActivityPaths.docId(path) == null) return "{\"ok\":false,\"error\":\"unmappable_path\"}";
             ZgLog.w("play", "system=" + system + " core=" + core + " path=" + path);
             Intent i = new Intent(activity, PlayerActivity.class);
+            i.putExtra("player_defaults", PlayerPrefs.snapshot(prefs()));
             i.putExtra("tree", tree).putExtra("path", path).putExtra("core", core).putExtra("sys", system).putExtra("name", name == null ? "" : name);
             rememberRecent(path, system, name);
             activity.startActivity(i);
@@ -693,6 +920,7 @@ public class Bridge {
             if (path == null || dir == null) return "{\"ok\":false,\"error\":\"bad_system\"}";
             if (!hasAllFiles()) return "{\"ok\":false,\"error\":\"no_access\"}";
             File src = new File(path);
+            if (!src.getCanonicalPath().startsWith(android.os.Environment.getExternalStorageDirectory().getCanonicalPath() + "/")) return "{\"ok\":false,\"error\":\"bad_path\"}";
             File root = new File(android.os.Environment.getExternalStorageDirectory(), "ZamanGames");
             File td = new File(root, dir); td.mkdirs();
             if (!src.isFile()) return "{\"ok\":false,\"error\":\"missing\"}";
@@ -756,9 +984,11 @@ public class Bridge {
         }).start();
     }
 
+    private long vcode() { try { android.content.pm.PackageInfo pi = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0); return android.os.Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode; } catch (Exception e) { return -1; } }
+
     @JavascriptInterface
     public String getLog() {
-        return "Zaman Games 0.9+ | Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ") | "
+        return "Zaman Games " + getVersion() + " (vc " + vcode() + ") | Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ") | "
             + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " | abi " + android.os.Build.SUPPORTED_ABIS[0] + "\n" + ZgLog.read(activity);
     }
 
@@ -816,7 +1046,7 @@ public class Bridge {
 
     @JavascriptInterface
     public boolean openControls() {
-        try { activity.startActivity(new android.content.Intent().setClassName(activity, "com.sanasoftware.zamangames.ControlsActivity")); return true; } catch (Exception e) { ZgLog.w("ctl", "open failed: " + e.getClass().getSimpleName()); return false; }
+        try { activity.startActivity(new android.content.Intent().setClassName(activity, "com.sanasoftware.zamangames.ControlsActivity").putExtra("player_defaults", PlayerPrefs.snapshot(prefs()))); return true; } catch (Exception e) { ZgLog.w("ctl", "open failed: " + e.getClass().getSimpleName()); return false; }
     }
 
     @JavascriptInterface
@@ -949,7 +1179,7 @@ public class Bridge {
     private final java.util.concurrent.ExecutorService netPool = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     private Downloads dl() {
-        if (downloads == null) downloads = new Downloads(new File(android.os.Environment.getExternalStorageDirectory(), "ZamanGames"), (n, j) -> emit(n, j));
+        Downloads.appCtx = activity.getApplicationContext(); if (downloads == null) downloads = new Downloads(new File(android.os.Environment.getExternalStorageDirectory(), "ZamanGames"), (n, j) -> emit(n, j));
         return downloads;
     }
 
@@ -1026,11 +1256,24 @@ public class Bridge {
                 if (sys.isEmpty() && f.getName().toLowerCase().endsWith(".zip") && f.length() < 536870912L) sys = Downloads.systemForZip(f);
                 if (sys.isEmpty() && !Downloads.isSharedDiscExt(f.getName())) continue;   // disc images: the page decides the system
                 if (out.length() >= 50) continue;
-                String sniff = sys.isEmpty() && f.length() > 64 ? Downloads.sniffSystem(f) : "";
-                out.put(new JSONObject().put("name", f.getName()).put("path", f.getAbsolutePath()).put("system", sys).put("sniff", sniff).put("size", f.length()));
+                JSONObject si = sys.isEmpty() && f.length() > 64 ? Downloads.sniffInfo(f) : new JSONObject();
+                String sniff = si.optString("sniff", "");
+                out.put(new JSONObject().put("name", f.getName()).put("path", f.getAbsolutePath()).put("system", sys).put("sniff", sniff).put("kind", si.optString("kind", "")).put("lsize", si.optLong("lsize", f.length())).put("size", f.length()));
             }
         } catch (Exception e) { ZgLog.w("downloads", "scan failed", e); }
         return out.toString();
+    }
+
+    /** Looks inside one game file (under ZamanGames or Download) and says which console it is: {sniff, kind, lsize}. */
+    @JavascriptInterface
+    public String sniffGame(String path) {
+        try {
+            File f = new File(path).getCanonicalFile();
+            File ext = android.os.Environment.getExternalStorageDirectory();
+            String p = f.getPath();
+            if (!f.isFile() || !(p.startsWith(new File(ext, "ZamanGames").getPath() + "/") || p.startsWith(new File(ext, "Download").getPath() + "/"))) return "{\"sniff\":\"\"}";
+            return Downloads.sniffInfo(f).toString();
+        } catch (Exception e) { return "{\"sniff\":\"\"}"; }
     }
 
     /** Moves the chosen files (from scanDownloads) into ZamanGames/<System>. Only paths inside Download are touched. */

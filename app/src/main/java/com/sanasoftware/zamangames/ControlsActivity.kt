@@ -18,7 +18,7 @@ import android.widget.TextView
  * Runs in the player process so both see the same saved values.
  */
 class ControlsActivity : Activity() {
-    private val systems = listOf("psx" to "PS1", "psp" to "PSP", "nes" to "NES", "snes" to "SNES", "gba" to "GBA", "gb" to "GB", "gbc" to "GBC",
+    private val systems = listOf("psx" to "PS1", "ps2" to "PS2", "psp" to "PSP", "nes" to "NES", "snes" to "SNES", "gba" to "GBA", "gb" to "GB", "gbc" to "GBC",
         "n64" to "N64", "nds" to "NDS", "genesis" to "Genesis", "mastersystem" to "SMS", "atari" to "Atari", "dc" to "DC")
     private var sys = "psx"
     private lateinit var previewBox: FrameLayout
@@ -29,8 +29,9 @@ class ControlsActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        PlayerPrefs.initialize(this, intent.getStringExtra("player_defaults"))
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF0A1020.toInt()))
-        val prefs = getSharedPreferences("zaman", MODE_PRIVATE)
+        val prefs = PlayerPrefs.get(this)
         sys = intent.getStringExtra("sys") ?: prefs.getString("ctl_last", "psx") ?: "psx"
         val d = resources.displayMetrics.density
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding((14 * d).toInt(), (28 * d).toInt(), (14 * d).toInt(), (10 * d).toInt()); layoutDirection = View.LAYOUT_DIRECTION_RTL }
@@ -98,7 +99,7 @@ class ControlsActivity : Activity() {
     override fun onPause() { pad?.let { if (it.editMode) it.editMode = false }; super.onPause() }
 
     private fun rebuild() {
-        val prefs = getSharedPreferences("zaman", MODE_PRIVATE)
+        val prefs = PlayerPrefs.get(this)
         GamePadView.gameMode = null
         pad?.let { if (it.editMode) it.editMode = false }
         previewBox.removeAllViews(); options.removeAllViews()

@@ -22,7 +22,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        ZgLog.init(this);
+        ZgLog.init(this); Bridge.confirmPendingUpdate(this);
+        new Thread(() -> { try { CoreStore.dropCachedPlayCore(getApplicationContext()); } catch (Throwable ignored) { } }, "zg-cores-clean").start();
         if (!BuildConfig.PLAY) UpdateJobService.schedule(this);
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#02183f"));

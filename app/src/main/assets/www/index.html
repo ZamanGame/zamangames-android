@@ -25,10 +25,12 @@
 </section>
 
 <main>
+  <div id="dlBanner" class="dlBanner" role="status" hidden></div>
   <section id="hero" class="hero" hidden>
     <div class="heroArt" aria-hidden="true">Z</div>
     <h2 id="heroTitle"></h2>
     <p id="heroSub"></p>
+    <div id="heroBar" class="heroBar" hidden><i></i></div>
     <button id="heroBtn" class="primary"></button>
     <button id="heroAlt" class="link" hidden></button>
   </section>
@@ -61,6 +63,7 @@
 <p id="msg" role="status"></p>
 <div id="toast" class="toast" role="status" hidden></div>
 <div id="notes" class="overlay" hidden><div class="panel sheetP"><div class="panelHead sticky"><h2>الإشعارات</h2><button id="notesClose" class="icon" aria-label="قفل">&#10005;</button></div><div id="notesList"></div><button id="notesClear" class="link">مسح الكل</button></div></div>
+<div id="diagAsk" class="updModal" hidden><div class="updBox"><h3>تساعدنا نصلّح المشاكل؟</h3><p>لما اللعبة تقفل فجأة أو تتجمّد، نبعت بيانات فنية بس تساعدنا نصلّحها: نسخة التطبيق، موديل الموبايل وكارت الشاشة، اسم ملف اللعبة، وسرعة التشغيل. مش بنبعت اسمك ولا حسابك ولا ملفاتك. تقدر توقّفها في أي وقت من المساعدة.</p><button id="diagYes" class="primary">موافق</button><button id="diagNo" class="link">لأ شكراً</button></div></div>
 <div id="updBar" class="updModal" hidden><div class="updBox"><h3>تحديث جديد</h3><p id="updText"></p> <div id="updProg" class="updProg" hidden><div id="updFill" class="updFill"></div></div><div id="updInfo" class="small"></div> <button id="updGo" class="primary">حدّث دلوقتي</button><button id="updLater" class="link">بعدين</button></div></div>
 <div id="sheet" class="overlay" hidden>
   <div class="panel sheetP">
@@ -72,9 +75,9 @@
       <button id="gIn" class="gBtn"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg><span>تسجيل الدخول بحساب Google</span></button>
       <button id="gSync" class="item" hidden>زامن دلوقتي</button>
       <button id="gOut" class="item" hidden>اخرج من الحساب</button>
-      <p class="small">بنحفظ في فولدر مخفي خاص بالتطبيق على Drive بس، ومش بنقدر نشوف أي ملف تاني عندك.</p></div>
+      <p class="small">بنرفع بس: روابط الألعاب اللي ضفتها، واللحظات المحفوظة للألعاب. مفيش ملفات ألعاب بتترفع. بتتحفظ في فولدر مخفي خاص بالتطبيق على Drive، ومش بنقدر نشوف أي ملف تاني عندك. تقدر توقف المزامنة بزرار "اخرج من الحساب"، أو تشيل صلاحية التطبيق من إعدادات حساب جوجل.</p></div>
 <div class="scard"><button class="srow" data-page="pgScreen"><span class="sic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 19v2M16 19v2"/></svg></span><span class="st"><b>الصورة والشاشة</b><small id="sub_screen"></small></span><span class="chev">&#8249;</span></button><button class="srow" data-page="pgPad"><span class="sic"><svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="11" rx="5"/><path d="M8 10v5M5.5 12.5h5"/><circle cx="16" cy="11.5" r="1"/><circle cx="18.5" cy="14" r="1"/></svg></span><span class="st"><b>الدراع</b><small id="sub_pad"></small></span><span class="chev">&#8249;</span></button><button class="srow" data-page="pgGames"><span class="sic"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="st"><b>ألعابي</b><small id="sub_games"></small></span><span class="chev">&#8249;</span></button></div>
-<div class="scard"><button class="srow" data-page="pgUpd"><span class="sic"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span><span class="st"><b>التحديثات</b><small id="sub_upd"></small></span><span class="chev">&#8249;</span></button><button class="srow" data-page="pgHelp"><span class="sic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/></svg></span><span class="st"><b>مساعدة وعن التطبيق</b><small id="sub_help">سجل الأخطاء · RetroArch · عن ألعاب زمان</small></span><span class="chev">&#8249;</span></button><button class="srow" data-page="pgLic"><span class="sic"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/></svg></span><span class="st"><b>التراخيص والمصدر</b><small id="sub_lic">المحاكيات المدمجة وتراخيصها</small></span><span class="chev">&#8249;</span></button></div>
+<div class="scard"><button class="srow" data-page="pgUpd"><span class="sic"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span><span class="st"><b>التحديثات</b><small id="sub_upd"></small></span><span class="chev">&#8249;</span></button><button class="srow" data-page="pgHelp"><span class="sic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/></svg></span><span class="st"><b>مساعدة</b><small id="sub_help">سجل الأخطاء · RetroArch</small></span><span class="chev">&#8249;</span></button><button class="srow" id="aboutRow" data-page=""><span class="sic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span><span class="st"><b>عن ألعاب زمان</b><small>النسخة والمعلومات</small></span><span class="chev">&#8249;</span></button><button class="srow" data-page="pgLic"><span class="sic"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/></svg></span><span class="st"><b>التراخيص والمصدر</b><small id="sub_lic">المحاكيات المدمجة وتراخيصها</small></span><span class="chev">&#8249;</span></button></div>
 </div>
 <div class="setPage" id="pgScreen" hidden><div class="pageHead"><button class="icon pgBack" aria-label="رجوع">&#8250;</button><h2>الصورة والشاشة</h2></div>      <div class="set"><span class="lbl">شكل الشاشة</span>
         <div class="seg"><button id="shape_full">ملء الشاشة</button><button id="shape_orig">الأصلي</button><button id="shape_43">4:3</button></div></div>
@@ -109,15 +112,16 @@
       <p class="small">محاكيين منهم (Snes9x وGenesis Plus GX) رخصتهم تمنع الاستخدام التجاري. استخدامهم هنا لازم يفضل غير تجاري.</p>
       <p class="small">التطبيق مش بيجيب أي ألعاب ولا BIOS، وألعابك وملفاتك بتفضل على موبايلك.</p>
     </div>
-<div class="setPage" id="pgHelp" hidden><div class="pageHead"><button class="icon pgBack" aria-label="رجوع">&#8250;</button><h2>مساعدة وعن التطبيق</h2></div>
-      <button id="copyLog" class="item">انسخ سجل الأخطاء</button>
-      <button id="shareLog" class="item">ابعت سجل الأخطاء</button>
-      <p class="small">لو الصوت بيقطّع، انسخ سجل الأخطاء وابعته لنا.</p>      <button id="raInstallOpts" class="item" hidden>طرق تنزيل RetroArch (الأحدث)</button>
+<div class="setPage" id="pgHelp" hidden><div class="pageHead"><button class="icon pgBack" aria-label="رجوع">&#8250;</button><h2>مساعدة</h2></div>
+      <button id="shareLog" class="item">ابعت السجل</button>
+      <div class="set"><span class="lbl">إرسال بيانات تشخيص فنية</span><button id="diagSw" class="sw" role="switch" aria-label="إرسال بيانات تشخيص فنية"><i></i></button></div>
+      <p class="small">بنبعت بيانات فنية بس لما يحصل كراش أو تجمّد: نسخة التطبيق، موديل الموبايل وكارت الشاشة، اسم ملف اللعبة والنظام، سرعة التشغيل وأسباب الخروج. مش بنبعت اسمك ولا حسابك ولا ملفاتك ولا مكانك.</p>
+      <p class="small">لو الصوت بيقطّع، دوس "ابعت السجل" وابعته لنا.</p>      <button id="raInstallOpts" class="item" hidden>طرق تنزيل RetroArch (الأحدث)</button>
       <button id="raRecheck" class="item" hidden>افحص RetroArch تاني</button>
 
       <p id="deviceLine" class="small"></p>
       <p class="small warn" id="playNote" hidden>موقع RetroArch الرسمي (retroarch.com) بيقول إن نسخة جوجل بلاي ما اتحدّثتش من أكتر من سنة، وبيوصّي بتنزيله من موقعه أو من متجر تاني. لسه ما جرّبناش الألعاب على نسخة جوجل بلاي.</p>
-      <details id="diag"><summary>سجل التشخيص</summary><pre id="diagLog"></pre></details>      <button id="aboutBtn" class="item">عن ألعاب زمان</button></div>
+      <details id="diag"><summary>سجل التشخيص</summary><pre id="diagLog"></pre></details>      <button id="aboutBtn" class="item" hidden>عن ألعاب زمان</button></div>
 <p class="lovel foot2"><svg class="orn" viewBox="0 0 32 28" aria-hidden="true"><path d="M3 22L1.5 8l8 6L16 4l6.5 10 8-6L29 22z" fill="#FFC83D" stroke="#E69A00" stroke-width="1.4" stroke-linejoin="round"/><circle cx="1.8" cy="7" r="2.2" fill="#FFC83D" stroke="#E69A00" stroke-width="1.2"/><circle cx="16" cy="3.4" r="2.4" fill="#FFC83D" stroke="#E69A00" stroke-width="1.2"/><circle cx="30.2" cy="7" r="2.2" fill="#FFC83D" stroke="#E69A00" stroke-width="1.2"/><rect x="3" y="22" width="26" height="4.6" rx="1.8" fill="#FFB300" stroke="#E69A00" stroke-width="1.2"/><circle cx="9" cy="24.3" r="1.2" fill="#E53935"/><circle cx="16" cy="24.3" r="1.5" fill="#1E88E5"/><circle cx="23" cy="24.3" r="1.2" fill="#E53935"/></svg><span>سنا</span><svg class="ht" viewBox="0 0 24 22" aria-hidden="true"><path fill="#E53935" d="M12 21C5 15.5 1.5 12 1.5 7.6 1.5 4.4 3.9 2 6.9 2c2 0 3.8 1 5.1 2.9C13.3 3 15.1 2 17.1 2c3 0 5.4 2.4 5.4 5.6 0 4.4-3.5 7.9-10.5 13.4z"/></svg><span>عادل</span><svg class="orn" viewBox="0 0 32 28" aria-hidden="true"><path d="M3 22L1.5 8l8 6L16 4l6.5 10 8-6L29 22z" fill="#FFC83D" stroke="#E69A00" stroke-width="1.4" stroke-linejoin="round"/><circle cx="1.8" cy="7" r="2.2" fill="#FFC83D" stroke="#E69A00" stroke-width="1.2"/><circle cx="16" cy="3.4" r="2.4" fill="#FFC83D" stroke="#E69A00" stroke-width="1.2"/><circle cx="30.2" cy="7" r="2.2" fill="#FFC83D" stroke="#E69A00" stroke-width="1.2"/><rect x="3" y="22" width="26" height="4.6" rx="1.8" fill="#FFB300" stroke="#E69A00" stroke-width="1.2"/><circle cx="9" cy="24.3" r="1.2" fill="#E53935"/><circle cx="16" cy="24.3" r="1.5" fill="#1E88E5"/><circle cx="23" cy="24.3" r="1.2" fill="#E53935"/></svg></p>
   </div>
 </div>
