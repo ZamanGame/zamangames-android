@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- Sony's PS3 update servers only speak plain HTTP; the file is checked (md5 from the URL folder, header) after download. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">ps3.update.playstation.net</domain>
+    </domain-config>
+</network-security-config>

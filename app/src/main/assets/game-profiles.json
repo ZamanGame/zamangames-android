@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "profiles": [
+    {
+      "id": "ps2:file:pes2014proevolutionsoccer",
+      "title": "Pro Evolution Soccer 2014",
+      "match": {
+        "system": "ps2",
+        "ids": [
+          "file:pes2014proevolutionsoccer"
+        ]
+      },
+      "core": "play",
+      "issue_ar": "بروفايل تجريبي: دقة أصلية 1x، وخفض سرعة EE التلقائي مقفول. مش ضمان لسرعة اللعب.",
+      "options": {
+        "play_res_multi": "1x",
+        "play_ee_speed": "100%"
+      },
+      "evidence": {
+        "type": "device_test",
+        "url": "worker-report SM-A155F v0.47.12 2026-11-30 22:21 (fps 40 -> 7 near t=120s)",
+        "date": "2026-11-30",
+        "platform": "android"
+      },
+      "platforms": [
+        "android"
+      ],
+      "revert": true
+    },
+    {
+      "id": "ps2:file:needforspeedunderground2",
+      "title": "Need for Speed Underground 2",
+      "match": {
+        "system": "ps2",
+        "ids": [
+          "file:needforspeedunderground2"
+        ]
+      },
+      "core": "play",
+      "issue_ar": "بروفايل تجريبي: دقة أصلية 1x، وخفض سرعة EE التلقائي مقفول. مش ضمان لسرعة اللعب.",
+      "options": {
+        "play_res_multi": "1x",
+        "play_ee_speed": "100%"
+      },
+      "evidence": {
+        "type": "device_test",
+        "url": "worker session ec3e84e87a8247919459080ba40e31f1; SM-A155F v0.47.11: retro_run callback median 59/s; in-game scene unknown, not verified gameplay speed",
+        "date": "2026-11-30",
+        "platform": "android"
+      },
+      "platforms": [
+        "android"
+      ],
+      "revert": true
+    }
+  ]
+}

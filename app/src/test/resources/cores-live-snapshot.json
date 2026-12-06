@@ -1,0 +1,258 @@
+{
+ "schema": 1,
+ "cores": [
+  {
+   "name": "fceumm",
+   "file": "libfceumm_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 2894928,
+   "sha256": "dd8d04bbd203abde4559d53e878c9937a8a9d862eb95dd0d67d9719dca509666",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libfceumm_libretro_android.so",
+   "systems": [
+    "nes"
+   ],
+   "commit": "fb919fb6fa881aaa6279b765d480220579e5c606",
+   "source_url": "https://github.com/libretro/libretro-fceumm/tree/fb919fb6fa881aaa6279b765d480220579e5c606",
+   "license": "GPL-2.0",
+   "build_date": "Mon, 30 Nov 2026 06:11:22 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "gambatte",
+   "file": "libgambatte_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 3342216,
+   "sha256": "f01dcc83072781f0b00f87c343aecb599aa723dc3360fceddf5c92124b25d4ab",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libgambatte_libretro_android.so",
+   "systems": [
+    "gb",
+    "gbc"
+   ],
+   "commit": "b14881d382d251c75dcf465ccc9e0f1e1bb39ca9",
+   "source_url": "https://github.com/libretro/gambatte-libretro/tree/b14881d382d251c75dcf465ccc9e0f1e1bb39ca9",
+   "license": "GPL-2.0",
+   "build_date": "Mon, 30 Nov 2026 08:36:30 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "mgba",
+   "file": "libmgba_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 2472240,
+   "sha256": "b5a6ed40ede735ea7f1d56916f4ceed8c2aabe4d481fe3383ae2b5e5485b6545",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libmgba_libretro_android.so",
+   "systems": [
+    "gba"
+   ],
+   "commit": "7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6",
+   "source_url": "https://github.com/libretro/mgba/tree/7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6",
+   "license": "MPL-2.0",
+   "build_date": "Mon, 30 Nov 2026 07:23:40 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "pcsx_rearmed",
+   "file": "libpcsx_rearmed_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 1589168,
+   "sha256": "987764c7ed4cbfe0fd297955b7fc26537815e7cc9be979a3d156e200ccf741d0",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libpcsx_rearmed_libretro_android.so",
+   "systems": [
+    "psx"
+   ],
+   "commit": "69dbebafa1bd71e873a054c1751636907044f0fe",
+   "source_url": "https://github.com/libretro/pcsx_rearmed/tree/69dbebafa1bd71e873a054c1751636907044f0fe",
+   "license": "GPL-2.0",
+   "build_date": "Mon, 30 Nov 2026 07:06:42 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "snes9x",
+   "file": "libsnes9x_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 3081568,
+   "sha256": "f8ca36f01afc423793fd12dfd075b8f70f2769354b850d48936b9fe25e790b71",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libsnes9x_libretro_android.so",
+   "systems": [
+    "snes"
+   ],
+   "commit": "204ea1c0b851f960cbf223075eb1c25641cb483c",
+   "source_url": "https://github.com/libretro/snes9x/tree/204ea1c0b851f960cbf223075eb1c25641cb483c",
+   "license": "Non-commercial",
+   "build_date": "Mon, 30 Nov 2026 06:30:58 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "genesis_plus_gx",
+   "file": "libgenesis_plus_gx_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 11071592,
+   "sha256": "20723c106d23177dc38f69b1415021ed7acec0ac54927dca3cbb0e20937692e1",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libgenesis_plus_gx_libretro_android.so",
+   "systems": [
+    "genesis",
+    "mastersystem"
+   ],
+   "commit": "51348f65738b0c75f4b8b4488fbc67645e3769af",
+   "source_url": "https://github.com/libretro/Genesis-Plus-GX/tree/51348f65738b0c75f4b8b4488fbc67645e3769af",
+   "license": "Non-commercial",
+   "build_date": "Mon, 30 Nov 2026 08:33:56 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "dolphin",
+   "file": "libdolphin_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 15006920,
+   "sha256": "922628efac5d79bc774ba3e0f8003b9b5106adad99dce18aae045378ca8f077d",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libdolphin_libretro_android.so",
+   "systems": [
+    "gc",
+    "wii"
+   ],
+   "commit": "a254275e91060f3c4cb7fead88f743edcfb9741a",
+   "source_url": "https://github.com/libretro/dolphin/tree/a254275e91060f3c4cb7fead88f743edcfb9741a",
+   "license": "GPL-2.0+",
+   "build_date": "Mon, 30 Nov 2026 08:02:14 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "yabause",
+   "file": "libyabause_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 1401280,
+   "sha256": "4228569aafefff15943744cf3811fc2026bdd0bd73689cb1ed385e197321f061",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libyabause_libretro_android.so",
+   "systems": [
+    "saturn"
+   ],
+   "commit": "8926b0c6c347f8c5c755911ddb0ac695420ffbf8",
+   "source_url": "https://github.com/libretro/yabause/tree/8926b0c6c347f8c5c755911ddb0ac695420ffbf8",
+   "license": "GPL-2.0",
+   "build_date": "Mon, 30 Nov 2026 07:20:24 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "play",
+   "file": "libplay_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 5532104,
+   "sha256": "2908546448c01305941665a5fd2d500339055b1c1620149d9d7e859995253abc",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libplay_libretro_android.so",
+   "systems": [
+    "ps2"
+   ],
+   "commit": "1f27232772e484bfb79364b751b84f41f4c87481",
+   "source_url": "https://github.com/jpd002/Play-/tree/1f27232772e484bfb79364b751b84f41f4c87481",
+   "license": "MIT",
+   "build_date": "Mon, 30 Nov 2026 06:58:58 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "ppsspp",
+   "file": "libppsspp_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 20797864,
+   "sha256": "af0a62801855191915fd7be0f4a74583e169df549129b3f829d1dc7a18068dbd",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libppsspp_libretro_android.so",
+   "systems": [
+    "psp"
+   ],
+   "commit": "",
+   "commit_verified": false,
+   "source_url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/ppsspp_libretro_android.so.zip",
+   "source_repo": "https://github.com/hrydgard/ppsspp",
+   "license": "GPL-2.0",
+   "build_date": "Mon, 30 Nov 2026 05:38:12 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "flycast",
+   "file": "libflycast_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 17201976,
+   "sha256": "ab98da2aa1aca152aed2e39fbe852865ca77390f92371bc20eb4e081c0d061da",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libflycast_libretro_android.so",
+   "systems": [
+    "dc"
+   ],
+   "commit": "",
+   "commit_verified": false,
+   "source_url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/flycast_libretro_android.so.zip",
+   "source_repo": "https://github.com/flyinghead/flycast",
+   "license": "GPL-2.0",
+   "build_date": "Mon, 30 Nov 2026 07:09:42 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "stella",
+   "file": "libstella_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 6709144,
+   "sha256": "c0f2c3d04e36eb419462fb7074ae5ac5e60d7266e63846cad4226d834fdf4e43",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libstella_libretro_android.so",
+   "systems": [
+    "atari"
+   ],
+   "commit": "",
+   "commit_verified": false,
+   "source_url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/stella_libretro_android.so.zip",
+   "source_repo": "https://github.com/stella-emu/stella",
+   "license": "GPL-2.0",
+   "build_date": "Mon, 30 Nov 2026 05:39:20 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "melonds",
+   "file": "libmelonds_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 2086736,
+   "sha256": "4fe3b85a39ee804dd22c9602cb36cddfb5752eaf4db11e3dae6391c68bdbcb3d",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libmelonds_libretro_android.so",
+   "systems": [
+    "nds"
+   ],
+   "commit": "",
+   "commit_verified": false,
+   "source_url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/melonds_libretro_android.so.zip",
+   "source_repo": "https://github.com/libretro/melonds",
+   "license": "GPL-3.0",
+   "build_date": "Mon, 30 Nov 2026 08:55:42 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "mupen64plus_next_gles3",
+   "file": "libmupen64plus_next_gles3_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 6203512,
+   "sha256": "41e3733bab6c5cda6e6d883c7599635f2e05285572d6a7e68d8b3f95c5df2815",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/libmupen64plus_next_gles3_libretro_android.so",
+   "systems": [
+    "n64"
+   ],
+   "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+   "commit_verified": true,
+   "source_url": "https://github.com/libretro/mupen64plus-libretro-nx/tree/8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+   "license": "GPL-2.0",
+   "build_date": "Mon, 30 Nov 2026 09:03:28 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  },
+  {
+   "name": "rpcs3",
+   "file": "rpcs3_libretro_android.so",
+   "abi": "arm64-v8a",
+   "bytes": 76941816,
+   "sha256": "ac07540a93b520637acbe0036f9695f68556d74737010921c4568a3cef79c9e0",
+   "url": "https://github.com/ZamanGame/zamangames-releases/releases/download/cores-android/rpcs3_libretro_android.so",
+   "systems": [
+    "ps3"
+   ],
+   "commit": "df9785c5",
+   "commit_verified": false,
+   "source_url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/rpcs3_libretro_android.so.zip",
+   "license": "GPL-2.0",
+   "build_date": "Mon, 30 Nov 2026 06:42:04 GMT",
+   "built_by": "libretro buildbot nightly android arm64-v8a"
+  }
+ ]
+}
