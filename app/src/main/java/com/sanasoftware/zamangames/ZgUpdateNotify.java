@@ -66,8 +66,9 @@ final class ZgUpdateNotify {
             PendingIntent pi = PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             PendingIntent later = PendingIntent.getBroadcast(c, 1, new Intent(c, ZgDismissReceiver.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            String line1 = "النسخة " + name + " جاهزة. دوس تحديث.";
-            String big = line1 + (cur.isEmpty() ? "" : "\nعندك دلوقتي " + cur + ".");
+            String ltr = "\u2066" + name + "\u2069";   // LTR isolate: keeps 0.47.55-alpha readable inside Arabic
+            String line1 = "النسخة " + ltr + " جاهزة. دوس تحديث.";
+            String big = line1 + (cur.isEmpty() ? "" : "\nعندك دلوقتي \u2066" + cur + "\u2069.");
             android.graphics.Bitmap logo = android.graphics.BitmapFactory.decodeResource(c.getResources(), R.mipmap.ic_launcher);
             Notification n = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_zg_notify)

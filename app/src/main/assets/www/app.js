@@ -470,7 +470,7 @@
     return out;
   }
   function onUpdate(r) {
-    if (r && r.newer) { try { A.updateAnnounced(r.code); } catch (e) { } var nt = whatsNew(r.notes); $('updText').textContent = 'تحديث جديد: ' + (r.name || '') + ' — عندك ' + curVer(); $('updProg').hidden = true; $('updInfo').textContent = ''; addNote('في تحديث جديد: الإصدار ' + (r.name || ''), 'info'); $('updBar').hidden = false; }
+    if (r && r.newer) { try { A.updateAnnounced(r.code); } catch (e) { } var nt = whatsNew(r.notes); $('updText').textContent = 'تحديث جديد: \u2066' + (r.name || '') + '\u2069 — عندك \u2066' + curVer() + '\u2069'; $('updProg').hidden = true; $('updInfo').textContent = ''; addNote('في تحديث جديد: الإصدار ' + (r.name || ''), 'info'); $('updBar').hidden = false; }
     // no "latest version" banner (removed m46)
     else if (manualUpd) say(r && r.checked ? 'إنت على آخر إصدار.' : 'مقدرتش أفحص التحديثات. جرّب بعدين.');
     manualUpd = false; firstChk = false;
