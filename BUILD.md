@@ -56,3 +56,17 @@
 ## 5. نسخة المصدر الاحتياطية
 
 أرشيف يومي على درايف (مجلد «النسخ الاحتياطية» في مشروع «ألعاب زمان»)، اسمه `android-source-YYYY-MM-DD.zip`. الأرشيف بيستثني مخرجات البناء والمفاتيح.
+
+## CI (GitHub Actions)
+
+كل push على `main` بيشغّل `.github/workflows/android-release.yml`، وهو اللي بينشر — مفيش نشر بالإيد:
+
+1. بيجيب الـcores المثبتة من asset `cores-android/cores-android-arm64-v8a.zip` في `zamangames-releases`.
+2. يبني `assembleFullRelease` بالـNDK 26.1.10909125 و CMake 3.22.1.
+3. يتأكد إن بصمة الموقّع `d230f8277492a189bede4e3dc2f9539b6b4d20b3` وإلا يوقف.
+4. يرفع الـAPK على VirusTotal ويستنى النتيجة، ويفشل لو أي محرك رصد حاجة (`scripts/ci-virustotal.sh`).
+5. يرفع APK كـartifact، يعمل release `android-<versionName>`، ويحدّث `android-latest/manifest.json` (`scripts/ci-publish.sh`).
+
+الأسرار في إعدادات الريبو بس: `ZG_KEYSTORE_BASE64`, `ZG_KEYSTORE_PASSWORD`, `ZG_KEY_ALIAS`, `ZG_KEY_PASSWORD`, `RELEASES_TOKEN`, `VT_API_KEY`. المفتاح بيتفك في مجلد مؤقت وبيتمسح آخر الـjob.
+
+النشر بيحصل مرة واحدة لكل رقم نسخة: لو عملت push من غير ما ترفع `versionCode`/`versionName`، الـworkflow بيبني ويطلع artifact وبس، ومش بيستبدل الملف المنشور.

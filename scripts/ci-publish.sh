@@ -26,6 +26,12 @@ NOTES=$(git log -1 --pretty=%s | sed -E 's/^[0-9][0-9.]*(-[a-z]+)? \(versionCode
 echo "publishing $VERSION_NAME (versionCode $VERSION_CODE) size=$SIZE sha256=$SHA"
 
 REL_ID=$(curl -fsS -H "$AUTH" -H "$ACCEPT" "$API/releases/tags/$TAG" 2>/dev/null | jq -r '.id // empty' || true)
+if [ -n "${REL_ID:-}" ]; then
+  # A version is published once. Re-running the workflow for a commit that did not bump the version
+  # must not swap the published file under the same version number.
+  echo "release $TAG already published ($REL_ID), nothing to do (bump versionCode/versionName to release)"
+  exit 0
+fi
 if [ -z "${REL_ID:-}" ]; then
   REL_ID=$(jq -nc --arg t "$TAG" --arg n "$VERSION_NAME (versionCode $VERSION_CODE)" \
       --arg b "$VERSION_NAME (versionCode $VERSION_CODE)"$'\n\n'"- $NOTES" \
