@@ -56,15 +56,13 @@ function version() {
     'grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=' + encodeURIComponent(jwt),
     { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength('grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=' + encodeURIComponent(jwt)) }));
 
+  // Data only: the app draws the notification itself, so the push and the periodic check look identical
+  // (same small icon, colour, big text and two buttons). High priority wakes the app while it is closed.
   const message = {
     message: {
       topic: TOPIC,
-      notification: {
-        title: 'فيه نسخة جديدة من ألعاب زمان',
-        body: 'النسخة ' + name + ' جاهزة. دوس هنا وحدّث.'
-      },
       data: { zg_open: 'update', code: String(code), name: String(name) },
-      android: { priority: 'high', notification: { channel_id: 'zg_updates', sound: 'default' } }
+      android: { priority: 'high' }
     }
   };
   const body = JSON.stringify(message);

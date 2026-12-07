@@ -64,7 +64,7 @@
 <div id="toast" class="toast" role="status" hidden></div>
 <div id="notes" class="overlay" hidden><div class="panel sheetP"><div class="panelHead sticky"><h2>الإشعارات</h2><button id="notesClose" class="icon" aria-label="قفل">&#10005;</button></div><div id="notesList"></div><button id="notesClear" class="link">مسح الكل</button></div></div>
 <div id="diagAsk" class="updModal" hidden><div class="updBox"><h3>تساعدنا نصلّح المشاكل؟</h3><p>لما اللعبة تقفل فجأة أو تتجمّد، نبعت بيانات فنية بس تساعدنا نصلّحها: نسخة التطبيق، موديل الموبايل وكارت الشاشة، اسم ملف اللعبة، وسرعة التشغيل. مش بنبعت اسمك ولا حسابك ولا ملفاتك. تقدر توقّفها في أي وقت من المساعدة.</p><button id="diagYes" class="primary">موافق</button><button id="diagNo" class="link">لأ شكراً</button></div></div>
-<div id="updBar" class="updModal" hidden><div class="updBox"><h3>تحديث جديد</h3><p id="updText"></p> <div id="updProg" class="updProg" hidden><div id="updFill" class="updFill"></div></div><div id="updInfo" class="small"></div> <button id="updGo" class="primary">حدّث دلوقتي</button><button id="updLater" class="link">بعدين</button></div></div>
+<div id="updBar" class="updBarTop" hidden><span id="updText" class="updTxt"></span><div id="updProg" class="updProg" hidden><div id="updFill" class="updFill"></div></div><span id="updInfo" class="updPct"></span><button id="updGo" class="updBtn">حدّث</button><button id="updLater" class="updBtn ghost">بعدين</button></div>
 <div id="sheet" class="overlay" hidden>
   <div class="panel sheetP">
     <div class="panelHead sticky"><h2>الإعدادات</h2><button id="sheetClose" class="icon" aria-label="قفل">&#10005;</button></div>
@@ -106,7 +106,7 @@
       <button id="notifBtn" class="item">إشعارات التحديث</button>
       <div class="set"><span class="lbl">نبّهني بالتحديثات وأنا مش شغال</span><button id="bgUpdSw" class="sw" role="switch" aria-label="نبّهني بالتحديثات وأنا مش شغال"><i></i></button></div>
       <p class="small" id="bgUpdHint"></p>
-      <button id="bgBattBtn" class="item">اسمح بالعمل في الخلفية</button></div>
+</div>
 <div class="setPage" id="pgLic" hidden><div class="pageHead"><button class="icon pgBack" aria-label="رجوع">&#8250;</button><h2>التراخيص والمصدر</h2></div>
       <p class="small">التطبيق بيستخدم مكتبة LibretroDroid (ترخيصها GPL-3.0) لتشغيل المحاكيات.</p>
       <div class="sec">المحاكيات المدمجة (Libretro، arm64)</div>

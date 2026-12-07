@@ -11,7 +11,7 @@ import com.google.firebase.messaging.FirebaseMessaging;
  * device on the topic gets it in the same second, with no server of ours and no token storage.
  *
  * The Firebase values live in res/values/zg_fcm.xml. While they are empty this class does nothing and
- * the app falls back to the periodic JobScheduler check, which is also what devices without Google
+ * the only check left is the one the app runs when it opens, which is also what devices without Google
  * Play services use.
  */
 final class ZgFcm {
@@ -43,7 +43,7 @@ final class ZgFcm {
     /** Subscribes or unsubscribes the device to the update topic, following the settings switch. */
     static void sync(Context c) {
         if (!init(c)) return;
-        boolean on = UpdateJobService.enabled(c);
+        boolean on = ZgUpdateNotify.enabled(c);
         try {
             FirebaseMessaging fm = FirebaseMessaging.getInstance();
             if (on) fm.subscribeToTopic(TOPIC).addOnSuccessListener(v -> ZgLog.w("push", "topic subscribe ok"))

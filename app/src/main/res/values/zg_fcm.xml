@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Firebase values for update pushes (FCM topics). Empty means push is off and the app only uses the
-  periodic JobScheduler check. Fill all four from the Firebase console (Project settings > Your apps)
+  Firebase values for update pushes (FCM topics). Empty means push is off and the app only checks for
+  updates when it opens. Fill all four from the Firebase console (Project settings > Your apps)
   and the project id from Project settings > General. None of these is a secret: they ship inside every
   APK. The service account key used to SEND stays in the vault and in a GitHub secret, never here.
 -->

@@ -26,8 +26,12 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         ZgLog.init(this); Bridge.confirmPendingUpdate(this);
         new Thread(() -> { try { CoreStore.dropCachedPlayCore(getApplicationContext()); } catch (Throwable ignored) { } }, "zg-cores-clean").start();
-        if (!BuildConfig.PLAY) { UpdateJobService.schedule(this); ZgFcm.sync(this); }
+        if (!BuildConfig.PLAY) ZgFcm.sync(this);
         openUpdate = getIntent() != null && "update".equals(getIntent().getStringExtra("zg_open"));
+        if (openUpdate) {
+            // opened from the push: that version was just announced, so the open-time check must not repeat it
+            try { ZgUpdateNotify.markAnnounced(this, Integer.parseInt(String.valueOf(getIntent().getStringExtra("code")).trim())); } catch (Exception ignored) { }
+        }
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#02183f"));
         WebSettings s = web.getSettings();

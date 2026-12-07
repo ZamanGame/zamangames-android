@@ -470,7 +470,7 @@
     return out;
   }
   function onUpdate(r) {
-    if (r && r.newer) { var nt = whatsNew(r.notes); $('updText').textContent = 'نسختك الحالية: \u2066' + curVer() + '\u2069\nالجديدة: \u2066' + (r.name || '') + '\u2069' + (nt ? '\n' + nt : ''); $('updProg').hidden = true; $('updInfo').textContent = ''; addNote('في تحديث جديد: الإصدار ' + (r.name || ''), 'info'); $('updBar').hidden = false; }
+    if (r && r.newer) { try { A.updateAnnounced(r.code); } catch (e) { } var nt = whatsNew(r.notes); $('updText').textContent = 'تحديث جديد: ' + (r.name || '') + ' — عندك ' + curVer(); $('updProg').hidden = true; $('updInfo').textContent = ''; addNote('في تحديث جديد: الإصدار ' + (r.name || ''), 'info'); $('updBar').hidden = false; }
     // no "latest version" banner (removed m46)
     else if (manualUpd) say(r && r.checked ? 'إنت على آخر إصدار.' : 'مقدرتش أفحص التحديثات. جرّب بعدين.');
     manualUpd = false; firstChk = false;
@@ -574,12 +574,17 @@
   function fmtMB(b) { return '\u2066' + (b / 1048576).toFixed(1) + ' MB\u2069'; }
   function updLaterShow(on) { var l = $('updLater'); if (l) l.hidden = !on; }
   var UPD_ERR = { network: 'النت قطع. جرّب تاني.', http: 'ملف التحديث مش متاح دلوقتي.', sha: 'الملف اتحمّل بس مش مطابق (sha256). مسحناه، جرّب تاني.', bad_signature: 'الملف ده متوقّع بمفتاح مختلف عن التطبيق. مش هنثبّته.', bad_package: 'الملف ده مش نسخة أحدث من ألعاب زمان.', no_url: 'مفيش رابط تحديث.', no_sha: 'التحديث ده من غير بصمة أمان (sha256)، فمش هنثبّته.', install: 'معرفتش أفتح المثبّت.', missing: 'ملف التحديث مش موجود، جرّب تاني.' };
+  var updLast = { t: 0, d: 0 };
   function onUpd(d) {
     if (!d) return;
     var bar = $('updBar'), prog = $('updProg'), info = $('updInfo'), go = $('updGo'), fill = $('updFill');
     bar.hidden = false;
     if (d.state === 'start') { updBusy = true; updReady = false; prog.hidden = false; fill.style.width = '0'; updLaterShow(false); info.textContent = 'بنبدأ التحميل...'; go.disabled = true; go.textContent = 'بيحمّل...'; }
-    else if (d.state === 'progress') { prog.hidden = false; var p = d.total > 0 ? Math.min(100, Math.round(d.done * 100 / d.total)) : 0; fill.style.width = (d.total > 0 ? p : 50) + '%'; updLaterShow(false); info.textContent = (d.total > 0 ? '\u2066' + p + '%\u2069 - اتحمّل ' + fmtMB(d.done) + ' من ' + fmtMB(d.total) + '. استنى لحد ما يخلص.' : 'اتحمّل ' + fmtMB(d.done)); }
+    else if (d.state === 'progress') { prog.hidden = false; var p = d.total > 0 ? Math.min(100, Math.round(d.done * 100 / d.total)) : 0; fill.style.width = (d.total > 0 ? p : 50) + '%'; updLaterShow(false);
+      var nowMs = Date.now(), rate = 0;
+      if (updLast.t && nowMs > updLast.t && d.done > updLast.d) rate = (d.done - updLast.d) / ((nowMs - updLast.t) / 1000);
+      updLast = { t: nowMs, d: d.done };
+      info.textContent = (d.total > 0 ? '\u2066' + p + '%\u2069 - ' + fmtMB(d.done) + '/' + fmtMB(d.total) + (rate > 0 ? ' - ' + (rate / 1048576).toFixed(1) + ' م.ب/ث' : '') : 'اتحمّل ' + fmtMB(d.done)); }
     else if (d.state === 'verifying') { fill.style.width = '100%'; info.textContent = 'بنتأكد من الملف (sha256)...'; }
     else if (d.state === 'ready') { updLaterShow(true); addNote('اتحمّل التحديث واتأكدنا منه. جاهز للتثبيت.', 'ok'); updReady = true; info.textContent = 'اتحمّل واتأكدنا منه.'; }
     else if (d.state === 'installing') { updLaterShow(true); updBusy = false; go.disabled = false; go.textContent = 'ثبّت دلوقتي'; info.textContent = 'ادوس "تثبيت" في شاشة أندرويد.'; }
@@ -600,22 +605,24 @@
     acts.appendChild(ok); acts.appendChild(no); b.appendChild(acts); w.appendChild(b); w.onclick = function (e) { if (e.target === w) w.remove(); }; document.body.appendChild(w);
   }
   setTimeout(function () { askNotifDialog(false); }, 6000);
+  // a version the background check could not announce because notifications are off: ask with a clear button
+  setTimeout(function () {
+    try { var s0 = JSON.parse(A.updateStatus() || '{}'); if (s0.notif === 'off' && s0.wanted > 0) askNotifDialog(true); } catch (e) { }
+  }, 8000);
   if ($('ctlBtn')) $('ctlBtn').onclick = function () { $('sheet').hidden = true; var ok = false; try { ok = A.openControls(); } catch (e) { } if (!ok) say('مقدرتش أفتح شاشة التحكم.'); };
   if ($('notifBtn')) $('notifBtn').onclick = function () { $('sheet').hidden = true; if (notifOff()) askNotifDialog(true); else say('إشعارات التحديث شغّالة.', 2500, 'ok'); };
   function drawUpd() {
     var on = true; try { on = A.getUpdateNotify(); } catch (e) { }
     if ($('bgUpdSw')) $('bgUpdSw').className = 'sw' + (on ? ' on' : '');
     var st = {}; try { st = JSON.parse(A.updateStatus() || '{}'); } catch (e) { }
-    var t = on ? 'بنفحص التحديثات كل ٦ ساعات والتطبيق مقفول.' : 'الفحص في الخلفية متوقف.';
-    if (st.lastRun) { try { t += ' آخر فحص: ' + new Date(st.lastRun).toLocaleString('ar-EG') + '.'; } catch (e) { } }
+    var t = on ? 'هنبلغك أول ما تنزل نسخة جديدة.' : 'التبليغ بالتحديثات متوقف.';
     if (st.notif === 'off') t += ' الإشعارات ممنوعة من النظام، اسمحها من زرار إشعارات التحديث.';
-    if (st.exempt === false) t += ' البطارية ممكن تأجّل الفحص، اضغط "اسمح بالعمل في الخلفية".';
+    if (st.wanted > 0 && st.notif === 'off') t += ' فيه نسخة جديدة ومنعناش نبلغك لأن الإشعارات مقفولة.';
     var ps = ''; try { ps = A.pushState(); } catch (e) { }
     if (ps === 'unconfigured') t += ' الإشعار الفوري من السيرفر لسه مش متظبط في النسخة دي، والفحص الدوري شغال.';
     if ($('bgUpdHint')) $('bgUpdHint').textContent = t;
   }
   if ($('bgUpdSw')) $('bgUpdSw').onclick = function () { try { A.setUpdateNotify(!A.getUpdateNotify()); } catch (e) { } drawUpd(); };
-  if ($('bgBattBtn')) $('bgBattBtn').onclick = function () { try { A.askBatteryExemption(); } catch (e) { } };
   drawUpd();
   // opened from the update notification: go straight to the update box
   try { if (A.consumeOpenUpdate && A.consumeOpenUpdate()) { manualUpd = true; A.checkUpdate(true); } } catch (e) { }
