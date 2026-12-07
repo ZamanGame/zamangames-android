@@ -116,10 +116,22 @@ final class Diag {
             JSONObject o = base(c, "play");
             long sum = 0; for (int v : s) sum += v;
             o.put("got_frame", gotFrame).put("fps_avg", n == 0 ? 0 : Math.round(sum / (float) n)).put("fps_min", min).put("fps_p1", min).put("fps_median", med).put("fps_p90", p90).put("samples", n).put("seconds", seconds).put("audio_fill", audioFill).put("broken", broken);
-            if (broken) { String all = ZgLog.readAll(c); o.put("log_tail", scrub(all.length() > 16_000 ? all.substring(all.length() - 16_000) : all)); }
+            { String all = ZgLog.readAll(c); String fp = frameFingerprints(all); if (broken || !fp.isEmpty()) { String tail = all.length() > 16_000 ? all.substring(all.length() - 16_000) : all; o.put("log_tail", (fp.isEmpty() ? "" : fp + "\n") + scrub(tail)); } }
             put(c, o);
             flush(c);
         } catch (Throwable ignored) { }
+    }
+
+    /** The frame fingerprint lines the core writes when a capture config is present. They can sit anywhere in the log, so they are pulled out whole instead of relying on the tail window. */
+    private static String frameFingerprints(String log) {
+        if (log == null || log.isEmpty()) return "";
+        StringBuilder b = new StringBuilder();
+        for (String line : log.split("\n")) {
+            if (!line.contains("framefp")) continue;
+            b.append(line.trim()).append('\n');
+            if (b.length() > 2000) break;
+        }
+        return b.toString().trim();
     }
 
     /** Download speed sample: host and sizes only, never the full link. */
