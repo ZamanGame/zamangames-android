@@ -95,6 +95,11 @@ jobs:
             || { echo "unexpected signer, refusing to publish"; exit 1; }
           echo "apk_bytes=$(stat -c %s "$APK")" >> "$GITHUB_ENV"
 
+      - name: VirusTotal scan (publish gate)
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: scripts/ci-virustotal.sh app/build/outputs/apk/full/release/app-full-release.apk
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -115,6 +120,7 @@ jobs:
             echo "- build seconds: ${BUILD_SECONDS:-n/a}"
             echo "- apk bytes: ${apk_bytes:-n/a}"
             echo "- signer: d230f8277492a189bede4e3dc2f9539b6b4d20b3 (checked)"
+            echo "- virustotal: ${vt_summary:-n/a}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove keystore
