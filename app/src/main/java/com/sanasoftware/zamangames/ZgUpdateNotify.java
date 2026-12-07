@@ -97,11 +97,18 @@ final class ZgUpdateNotify {
     }
 
     /** Draws the update notification. The push and the open-time check both go through here, so they look the same. */
-    static void showUpdate(Context c, String name, int code) {
+    static void showUpdate(Context c, String name, int code) { showUpdate(c, name, code, false); }
+
+    /**
+     * force=true is the manual test push (data test=1): it skips the "already announced" check so a test always
+     * draws the same banner the user will really see. A test never lowers the recorded version and never skips the
+     * notification permission. The normal path is unchanged: a newer code always shows, the same code never nags twice.
+     */
+    static void showUpdate(Context c, String name, int code, boolean force) {
         try {
             SharedPreferences sp = c.getSharedPreferences("zg_upd", Context.MODE_PRIVATE);
             int lastAnnounced = sp.getInt("notified", 0);
-            if (!shouldNotify(lastAnnounced, code)) { ZgLog.w("update", "notif skipped already told code=" + code + " last=" + lastAnnounced); return; }
+            if (!force && !shouldNotify(lastAnnounced, code)) { ZgLog.w("update", "notif skipped already told code=" + code + " last=" + lastAnnounced); return; }
             if (!notificationsAllowed(c)) {
                 // notifications are off: remember the version so the app can ask for the permission with a clear button
                 sp.edit().putInt("wanted", code).apply();
@@ -135,9 +142,9 @@ final class ZgUpdateNotify {
                 .build();
             nm.notify(JOB_ID, n);
             markShown(c, code);
-            markAnnounced(c, code);
+            if (code > lastAnnounced) markAnnounced(c, code);   // a test push never rewinds the record
             sp.edit().remove("wanted").apply();
-            ZgLog.w("update", "notif shown code=" + code + " name=" + name);
+            ZgLog.w("update", "notif shown code=" + code + " name=" + name + (force ? " test=1" : ""));
         } catch (Throwable t) { ZgLog.w("update", "notif failed: " + t.getClass().getSimpleName()); }
     }
 }

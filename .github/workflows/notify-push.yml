@@ -14,6 +14,10 @@ on:
         description: 'versionCode to announce, e.g. 138 (empty = the version in app/build.gradle)'
         required: false
         default: ''
+      test:
+        description: 'Manual test: 1 = the app draws the banner even if this version was already announced'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -32,4 +36,5 @@ jobs:
           FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
           ZG_PUSH_NAME: ${{ inputs.name }}
           ZG_PUSH_CODE: ${{ inputs.code }}
+          ZG_PUSH_TEST: ${{ inputs.test }}
         run: node scripts/ci-push.js

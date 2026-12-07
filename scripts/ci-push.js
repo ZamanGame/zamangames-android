@@ -63,15 +63,20 @@ function version() {
 
   // Data only: the app draws the notification itself, so the push and the periodic check look identical
   // (same small icon, colour, big text and two buttons). High priority wakes the app while it is closed.
+  // A manual test (ZG_PUSH_TEST=1) carries test=1 so the app draws the banner even when this version was
+  // already announced on the device. Release pushes never carry it: a newer version shows, the same one never nags.
+  const isTest = (process.env.ZG_PUSH_TEST || '').trim() === '1';
+  const data = { zg_open: 'update', code: String(code), name: String(name) };
+  if (isTest) data.test = '1';
   const message = {
     message: {
       topic: TOPIC,
-      data: { zg_open: 'update', code: String(code), name: String(name) },
+      data,
       android: { priority: 'high' }
     }
   };
   const body = JSON.stringify(message);
   const out = await post('fcm.googleapis.com', '/v1/projects/' + sa.project_id + '/messages:send', body,
     { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok.access_token, 'Content-Length': Buffer.byteLength(body) });
-  console.log('fcm topic push sent:', out.trim());
+  console.log('fcm topic push sent:', out.trim(), isTest ? '(test)' : '');
 })().catch(e => { console.error('fcm push failed:', e.message); process.exit(1); });
