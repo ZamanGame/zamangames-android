@@ -584,7 +584,7 @@
       var nowMs = Date.now(), rate = 0;
       if (updLast.t && nowMs > updLast.t && d.done > updLast.d) rate = (d.done - updLast.d) / ((nowMs - updLast.t) / 1000);
       updLast = { t: nowMs, d: d.done };
-      info.textContent = (d.total > 0 ? '\u2066' + p + '%\u2069 - ' + fmtMB(d.done) + '/' + fmtMB(d.total) + (rate > 0 ? ' - ' + (rate / 1048576).toFixed(1) + ' م.ب/ث' : '') : 'اتحمّل ' + fmtMB(d.done)); }
+      info.textContent = (d.total > 0 ? '\u2066' + p + '%\u2069 - ' + fmtMB(d.done) + ' من ' + fmtMB(d.total) + ' م.ب' + (rate > 0 ? ' - ' + (rate / 1048576).toFixed(1) + ' م.ب/ث' : '') : 'اتحمّل ' + fmtMB(d.done)); }
     else if (d.state === 'verifying') { fill.style.width = '100%'; info.textContent = 'بنتأكد من الملف (sha256)...'; }
     else if (d.state === 'ready') { updLaterShow(true); addNote('اتحمّل التحديث واتأكدنا منه. جاهز للتثبيت.', 'ok'); updReady = true; info.textContent = 'اتحمّل واتأكدنا منه.'; }
     else if (d.state === 'installing') { updLaterShow(true); updBusy = false; go.disabled = false; go.textContent = 'ثبّت دلوقتي'; info.textContent = 'ادوس "تثبيت" في شاشة أندرويد.'; }

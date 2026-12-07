@@ -45,6 +45,23 @@ final class ZgUpdateNotify {
         } catch (Throwable ignored) { }
     }
 
+    /** The app logo (Z of squares) on a navy tile: the notification's large icon. */
+    private static android.graphics.Bitmap logoBitmap(Context c) {
+        try {
+            int size = Math.round(48 * c.getResources().getDisplayMetrics().density);
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
+            android.graphics.Paint bg = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            bg.setColor(0xFF0B2A55);
+            cv.drawRoundRect(0, 0, size, size, size * 0.22f, size * 0.22f, bg);
+            android.graphics.drawable.Drawable d = c.getResources().getDrawable(R.drawable.ic_launcher_foreground, c.getTheme());
+            int pad = Math.round(size * 0.16f);
+            d.setBounds(pad, pad, size - pad, size - pad);
+            d.draw(cv);
+            return bmp;
+        } catch (Throwable t) { ZgLog.w("update", "logo failed: " + t.getClass().getSimpleName()); return null; }
+    }
+
     /** Draws the update notification. The push and the open-time check both go through here, so they look the same. */
     static void showUpdate(Context c, String name, int code) {
         try {
@@ -69,9 +86,9 @@ final class ZgUpdateNotify {
             String ltr = "\u2066" + name + "\u2069";   // LTR isolate: keeps 0.47.55-alpha readable inside Arabic
             String line1 = "النسخة " + ltr + " جاهزة. دوس تحديث.";
             String big = line1 + (cur.isEmpty() ? "" : "\nعندك دلوقتي \u2066" + cur + "\u2069.");
-            android.graphics.Bitmap logo = android.graphics.BitmapFactory.decodeResource(c.getResources(), R.mipmap.ic_launcher);
+            android.graphics.Bitmap logo = logoBitmap(c);
             Notification n = new Notification.Builder(c, CHANNEL)
-                .setSmallIcon(R.drawable.ic_zg_notify)
+                .setSmallIcon(R.drawable.ic_launcher_mono)
                 .setLargeIcon(logo)
                 .setColor(0xFF2F81F7)
                 .setContentTitle("فيه نسخة جديدة من ألعاب زمان")
@@ -79,8 +96,8 @@ final class ZgUpdateNotify {
                 .setStyle(new Notification.BigTextStyle().bigText(big))
                 .setPriority(Notification.PRIORITY_HIGH)
                 .setContentIntent(pi).setAutoCancel(true)
-                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_zg_notify), "حدّث", pi).build())
-                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_zg_notify), "بعدين", later).build())
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_launcher_mono), "حدّث", pi).build())
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_launcher_mono), "بعدين", later).build())
                 .build();
             nm.notify(JOB_ID, n);
             markAnnounced(c, code);
