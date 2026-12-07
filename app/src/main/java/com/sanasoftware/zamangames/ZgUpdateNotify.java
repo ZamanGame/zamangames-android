@@ -96,8 +96,8 @@ final class ZgUpdateNotify {
                 .setStyle(new Notification.BigTextStyle().bigText(big))
                 .setPriority(Notification.PRIORITY_HIGH)
                 .setContentIntent(pi).setAutoCancel(true)
-                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_launcher_mono), "حدّث", pi).build())
-                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_launcher_mono), "بعدين", later).build())
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_zg_download), "حدّث", pi).build())
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_zg_later), "بعدين", later).build())
                 .build();
             nm.notify(JOB_ID, n);
             markAnnounced(c, code);
