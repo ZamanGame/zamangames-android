@@ -85,24 +85,6 @@ jobs:
           ./gradlew --no-daemon --max-workers=4 assembleFullRelease
           echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
 
-      # APK Signature Scheme v3: same certificate, v3 block instead of v2. apksigner replaces the
-      # v2 block when v3 is enabled (verified: v2 and v3 cannot both be present from this tool).
-      # minSdk is 29, so every supported device verifies the v3 signature.
-      - name: Re-sign with v3 scheme
-        env:
-          ZG_KEYSTORE_PASSWORD: ${{ secrets.ZG_KEYSTORE_PASSWORD }}
-          ZG_KEY_ALIAS: ${{ secrets.ZG_KEY_ALIAS }}
-          ZG_KEY_PASSWORD: ${{ secrets.ZG_KEY_PASSWORD }}
-        run: |
-          APK=app/build/outputs/apk/full/release/app-full-release.apk
-          "$ANDROID_HOME"/build-tools/35.0.0/apksigner sign \
-            --ks "$ZG_KEYSTORE" --ks-pass "env:ZG_KEYSTORE_PASSWORD" \
-            --ks-key-alias "$ZG_KEY_ALIAS" --key-pass "env:ZG_KEY_PASSWORD" \
-            --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
-            --out "$RUNNER_TEMP/app-v3.apk" "$APK"
-          mv -f "$RUNNER_TEMP/app-v3.apk" "$APK"
-          echo "re-signed with v3"
-
       - name: Verify signer matches the release key
         run: |
           APK=app/build/outputs/apk/full/release/app-full-release.apk
@@ -113,8 +95,11 @@ jobs:
             || { echo "unexpected signer, refusing to publish"; exit 1; }
           grep -qE 'SHA-256 digest: f5de17868e1ab82c2188bdcb1917fd3e9e401fee8d703d54be9cdf881fdd20d0' /tmp/certs.txt \
             || { echo "unexpected certificate, refusing to publish"; exit 1; }
-          grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' /tmp/certs.txt \
-            || { echo "v3 signature missing, refusing to publish"; exit 1; }
+          # Signing scheme stays exactly what 0.47.52 and 0.47.53 shipped: v2 only, no v1, no v3.
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' /tmp/certs.txt \
+            || { echo "v2 signature missing, refusing to publish"; exit 1; }
+          grep -q 'Verified using v3 scheme (APK Signature Scheme v3): false' /tmp/certs.txt \
+            || { echo "signing scheme changed, refusing to publish"; exit 1; }
           echo "apk_bytes=$(stat -c %s "$APK")" >> "$GITHUB_ENV"
 
       - name: VirusTotal scan (publish gate)
@@ -142,7 +127,7 @@ jobs:
             echo "- build seconds: ${BUILD_SECONDS:-n/a}"
             echo "- apk bytes: ${apk_bytes:-n/a}"
             echo "- signer: d230f8277492a189bede4e3dc2f9539b6b4d20b3 (checked)"
-            echo "- signature scheme: v3"
+            echo "- signature scheme: v2 only (unchanged)"
             echo "- virustotal: ${vt_summary:-n/a}"
           } >> "$GITHUB_STEP_SUMMARY"
 
