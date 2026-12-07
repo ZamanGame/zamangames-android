@@ -28,6 +28,11 @@ function post(host, urlPath, body, headers) {
 }
 
 function version() {
+  // Manual runs (workflow_dispatch) may announce a version that is already published, so the version can
+  // be passed in. A normal release run passes nothing and the version comes from app/build.gradle.
+  const envName = (process.env.ZG_PUSH_NAME || '').trim();
+  const envCode = (process.env.ZG_PUSH_CODE || '').trim();
+  if (envName && envCode) return { code: envCode, name: envName };
   const g = fs.readFileSync(path.join(__dirname, '..', 'app', 'build.gradle'), 'utf8');
   const code = (g.match(/versionCode\s+(\d+)/) || [])[1];
   const name = (g.match(/versionName\s+'([^']+)'/) || [])[1];

@@ -1,0 +1,35 @@
+name: Update push (manual)
+
+# Sends the "new version" notification to every device on the zg_updates topic, without building or
+# publishing anything. Use it when the release is already published and you want the notification to
+# go out at a chosen moment (for example right after the user installs the new build).
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: 'Version name to announce, e.g. 0.47.55-alpha (empty = the version in app/build.gradle)'
+        required: false
+        default: ''
+      code:
+        description: 'versionCode to announce, e.g. 138 (empty = the version in app/build.gradle)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Send the update notification (FCM topic)
+        env:
+          FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+          ZG_PUSH_NAME: ${{ inputs.name }}
+          ZG_PUSH_CODE: ${{ inputs.code }}
+        run: node scripts/ci-push.js
