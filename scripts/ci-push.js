@@ -1,0 +1,74 @@
+// Sends ONE high priority FCM message to the zg_updates topic after a release is published, so every
+// device gets the notification at the same second with the app closed.
+//
+// The Firebase service account JSON comes from the FCM_SERVICE_ACCOUNT GitHub secret (put there from the
+// vault, never from the repo). With no secret set this script prints why and exits 0: builds without push
+// stay green, they just do not announce.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const https = require('https');
+
+const TOPIC = 'zg_updates';
+
+function post(host, urlPath, body, headers) {
+  return new Promise((resolve, reject) => {
+    const req = https.request({ host, path: urlPath, method: 'POST', headers }, res => {
+      let data = '';
+      res.on('data', d => { data += d; });
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) resolve(data);
+        else reject(new Error('HTTP ' + res.statusCode + ': ' + data.slice(0, 400)));
+      });
+    });
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+function version() {
+  const g = fs.readFileSync(path.join(__dirname, '..', 'app', 'build.gradle'), 'utf8');
+  const code = (g.match(/versionCode\s+(\d+)/) || [])[1];
+  const name = (g.match(/versionName\s+'([^']+)'/) || [])[1];
+  if (!code || !name) throw new Error('cannot read version from app/build.gradle');
+  return { code, name };
+}
+
+(async () => {
+  const raw = (process.env.FCM_SERVICE_ACCOUNT || '').trim();
+  if (!raw) { console.log('no FCM_SERVICE_ACCOUNT secret: push skipped'); return; }
+  const sa = JSON.parse(raw);
+  const { code, name } = version();
+
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const unsigned = b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64({
+    iss: sa.client_email,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600
+  });
+  const jwt = unsigned + '.' + require('crypto').createSign('RSA-SHA256').update(unsigned).sign(sa.private_key, 'base64url');
+
+  const tok = JSON.parse(await post('oauth2.googleapis.com', '/token',
+    'grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=' + encodeURIComponent(jwt),
+    { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength('grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=' + encodeURIComponent(jwt)) }));
+
+  const message = {
+    message: {
+      topic: TOPIC,
+      notification: {
+        title: 'فيه نسخة جديدة من ألعاب زمان',
+        body: 'النسخة ' + name + ' جاهزة. دوس هنا وحدّث.'
+      },
+      data: { zg_open: 'update', code: String(code), name: String(name) },
+      android: { priority: 'high', notification: { channel_id: 'zg_updates', sound: 'default' } }
+    }
+  };
+  const body = JSON.stringify(message);
+  const out = await post('fcm.googleapis.com', '/v1/projects/' + sa.project_id + '/messages:send', body,
+    { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok.access_token, 'Content-Length': Buffer.byteLength(body) });
+  console.log('fcm topic push sent:', out.trim());
+})().catch(e => { console.error('fcm push failed:', e.message); process.exit(1); });

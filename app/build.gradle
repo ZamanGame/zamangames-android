@@ -50,6 +50,7 @@ android {
 dependencies {
     implementation project(':libretrodroid')
     implementation 'androidx.activity:activity:1.9.3'
+    implementation 'com.google.firebase:firebase-messaging:24.0.1'
     implementation 'com.google.android.gms:play-services-auth:21.2.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
     testImplementation 'junit:junit:4.13.2'

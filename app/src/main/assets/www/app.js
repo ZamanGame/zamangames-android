@@ -602,6 +602,23 @@
   setTimeout(function () { askNotifDialog(false); }, 6000);
   if ($('ctlBtn')) $('ctlBtn').onclick = function () { $('sheet').hidden = true; var ok = false; try { ok = A.openControls(); } catch (e) { } if (!ok) say('مقدرتش أفتح شاشة التحكم.'); };
   if ($('notifBtn')) $('notifBtn').onclick = function () { $('sheet').hidden = true; if (notifOff()) askNotifDialog(true); else say('إشعارات التحديث شغّالة.', 2500, 'ok'); };
+  function drawUpd() {
+    var on = true; try { on = A.getUpdateNotify(); } catch (e) { }
+    if ($('bgUpdSw')) $('bgUpdSw').className = 'sw' + (on ? ' on' : '');
+    var st = {}; try { st = JSON.parse(A.updateStatus() || '{}'); } catch (e) { }
+    var t = on ? 'بنفحص التحديثات كل ٦ ساعات والتطبيق مقفول.' : 'الفحص في الخلفية متوقف.';
+    if (st.lastRun) { try { t += ' آخر فحص: ' + new Date(st.lastRun).toLocaleString('ar-EG') + '.'; } catch (e) { } }
+    if (st.notif === 'off') t += ' الإشعارات ممنوعة من النظام، اسمحها من زرار إشعارات التحديث.';
+    if (st.exempt === false) t += ' البطارية ممكن تأجّل الفحص، اضغط "اسمح بالعمل في الخلفية".';
+    var ps = ''; try { ps = A.pushState(); } catch (e) { }
+    if (ps === 'unconfigured') t += ' الإشعار الفوري من السيرفر لسه مش متظبط في النسخة دي، والفحص الدوري شغال.';
+    if ($('bgUpdHint')) $('bgUpdHint').textContent = t;
+  }
+  if ($('bgUpdSw')) $('bgUpdSw').onclick = function () { try { A.setUpdateNotify(!A.getUpdateNotify()); } catch (e) { } drawUpd(); };
+  if ($('bgBattBtn')) $('bgBattBtn').onclick = function () { try { A.askBatteryExemption(); } catch (e) { } };
+  drawUpd();
+  // opened from the update notification: go straight to the update box
+  try { if (A.consumeOpenUpdate && A.consumeOpenUpdate()) { manualUpd = true; A.checkUpdate(true); } } catch (e) { }
   $('restoreHidden').onclick = function () { $('sheet').hidden = true; openHidden(); };
   $('aboutBtn').onclick = function () { $('sheet').hidden = true; $('about').hidden = false; try { $('verLine').textContent = 'الإصدار ' + A.getVersion(); } catch (e) { } };
   $('aboutClose').onclick = function () { $('about').hidden = true; };
@@ -622,6 +639,7 @@
   try { A.checkUpdate(true); } catch (e) { }
   if ($('verSet')) $('verSet').textContent = 'نسختك الحالية: ' + curVer();
   window.zgResume = function () { if (!updBusy) { try { A.checkUpdate(false); } catch (e) { } } };
+  window.zgOpenUpdate = function () { manualUpd = true; try { A.checkUpdate(true); } catch (e) { } };
   ['nav_set', 'nav_dl', 'nav_home'].forEach(function (id) { var b = $(id); if (b && b.addEventListener) b.addEventListener('click', function () { if (!updBusy) { try { A.checkUpdate(false); } catch (e) { } } }); });
   if (typeof setInterval === 'function') setInterval(function () { if (!document.hidden && !updBusy) { try { A.checkUpdate(false); } catch (e) { } } }, 2 * 60 * 1000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && !updBusy) { try { A.checkUpdate(false); } catch (e) { } } });

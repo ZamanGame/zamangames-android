@@ -18,13 +18,16 @@ public class MainActivity extends Activity {
     static final int REQ_PICK_FOLDER = 4101;
     private WebView web;
     private Bridge bridge;
+    /** True when the app was opened by tapping the update notification: the page opens the update box once loaded. */
+    private boolean openUpdate;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         ZgLog.init(this); Bridge.confirmPendingUpdate(this);
         new Thread(() -> { try { CoreStore.dropCachedPlayCore(getApplicationContext()); } catch (Throwable ignored) { } }, "zg-cores-clean").start();
-        if (!BuildConfig.PLAY) UpdateJobService.schedule(this);
+        if (!BuildConfig.PLAY) { UpdateJobService.schedule(this); ZgFcm.sync(this); }
+        openUpdate = getIntent() != null && "update".equals(getIntent().getStringExtra("zg_open"));
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#02183f"));
         WebSettings s = web.getSettings();
@@ -47,6 +50,11 @@ public class MainActivity extends Activity {
                 ZgLog.w("web", "render process gone", null);
                 recreate();
                 return true;
+            }
+            @Override public void onPageFinished(WebView v, String url) {
+                if (!openUpdate) return;
+                openUpdate = false;
+                web.post(() -> { try { web.evaluateJavascript("window.zgOpenUpdate&&window.zgOpenUpdate()", null); } catch (Exception ignored) { } });
             }
         });
         bridge = new Bridge(this, web);
@@ -78,9 +86,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** True once when the app was opened from the update notification. */
+    boolean takeOpenUpdate() { boolean b = openUpdate; openUpdate = false; return b; }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (intent != null && "update".equals(intent.getStringExtra("zg_open"))) {
+            openUpdate = true;
+            if (web != null) web.post(() -> { try { web.evaluateJavascript("window.zgOpenUpdate&&window.zgOpenUpdate()", null); } catch (Exception ignored) { } });
+        }
         Uri u = intent == null ? null : intent.getData();
         if (u != null && "com.sanasoftware.zamangames".equals(u.getScheme()) && bridge != null) bridge.onGoogleRedirect(u);
     }

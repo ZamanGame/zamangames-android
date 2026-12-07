@@ -70,6 +70,8 @@ curl -fsS -X POST -H "$AUTH" -H 'Content-Type: application/json' \
   "https://uploads.github.com/repos/$REPO/releases/$LATEST_ID/assets?name=manifest.json" > /dev/null
 echo "manifest updated"
 
+# marks that this run actually published, so the push step knows whether to announce
+if [ -n "${RUNNER_TEMP:-}" ]; then : > "$RUNNER_TEMP/zg-published"; fi
 echo "release_url=https://github.com/$REPO/releases/tag/$TAG"
 echo "apk_url=$URL"
 echo "sha256=$SHA"

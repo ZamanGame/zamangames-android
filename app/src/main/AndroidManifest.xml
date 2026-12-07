@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Notification when a new version is available (Android 13+ asks once). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Installing our own new version after the in-app update download (Android asks the user once to allow it). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -49,6 +50,12 @@
             </intent-filter>
         </activity>
         <service android:name=".UpdateJobService" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Update pushes (FCM topic zg_updates). Silent on devices without Google Play services. -->
+        <service android:name=".ZgMessagingService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+        </service>
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="zg_updates" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@android:drawable/stat_sys_download_done" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.sanasoftware.zamangames.fileprovider"

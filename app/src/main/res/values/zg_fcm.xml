@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Firebase values for update pushes (FCM topics). Empty means push is off and the app only uses the
+  periodic JobScheduler check. Fill all four from the Firebase console (Project settings > Your apps)
+  and the project id from Project settings > General. None of these is a secret: they ship inside every
+  APK. The service account key used to SEND stays in the vault and in a GitHub secret, never here.
+-->
+<resources>
+    <string name="zg_fcm_app_id" translatable="false">1:1082837696854:android:2bbbca4d9cb4baeca296f7</string>
+    <string name="zg_fcm_api_key" translatable="false">AIzaSyDovLKo3djdRbs963vqKdbj-geRWyzMTrg</string>
+    <string name="zg_fcm_project_id" translatable="false">zaman-games-617d5</string>
+    <string name="zg_fcm_sender_id" translatable="false">1082837696854</string>
+</resources>

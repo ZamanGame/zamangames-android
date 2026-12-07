@@ -1036,6 +1036,63 @@ public class Bridge {
         try { return ((android.app.NotificationManager) activity.getSystemService(android.content.Context.NOTIFICATION_SERVICE)).areNotificationsEnabled() ? "on" : "off"; } catch (Exception e) { return "on"; }
     }
 
+    /** The settings switch «نبّهني بالتحديثات وأنا مش شغال»: on by default. */
+    @JavascriptInterface
+    public boolean getUpdateNotify() { return UpdateJobService.enabled(activity); }
+
+    @JavascriptInterface
+    public void setUpdateNotify(boolean on) {
+        try {
+            prefs().edit().putBoolean("updateNotify", on).apply();
+            if (on) UpdateJobService.schedule(activity); else UpdateJobService.cancel(activity);
+            ZgFcm.sync(activity);
+            ZgLog.w("update", "bg notify set " + on);
+        } catch (Exception e) { ZgLog.w("update", "setUpdateNotify failed: " + e.getClass().getSimpleName()); }
+    }
+
+    /** State for the updates page: notifications on/off, battery exemption, and when the background check last ran. */
+    @JavascriptInterface
+    public String updateStatus() {
+        try {
+            android.content.SharedPreferences sp = activity.getSharedPreferences("zg_upd", android.content.Context.MODE_PRIVATE);
+            android.os.PowerManager pm = (android.os.PowerManager) activity.getSystemService(android.content.Context.POWER_SERVICE);
+            boolean exempt = pm != null && pm.isIgnoringBatteryOptimizations(activity.getPackageName());
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("notif", notifState());
+            o.put("exempt", exempt);
+            o.put("lastRun", sp.getLong("last_run", 0));
+            o.put("lastCode", sp.getInt("last_remote", 0));
+            o.put("lastNewer", sp.getBoolean("last_newer", false));
+            return o.toString();
+        } catch (Exception e) { return "{}"; }
+    }
+
+    /** "on", "off", or "unconfigured" when this build has no Firebase values: the settings page says which. */
+    @JavascriptInterface
+    public String pushState() {
+        try { return ZgFcm.configured(activity) ? (UpdateJobService.enabled(activity) ? "on" : "off") : "unconfigured"; } catch (Exception e) { return "unconfigured"; }
+    }
+
+    /** Opens the system screen where the user lets the app run in the background (battery optimisation off). */
+    @JavascriptInterface
+    public boolean askBatteryExemption() {
+        activity.runOnUiThread(() -> {
+            try {
+                activity.startActivity(new android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData(android.net.Uri.parse("package:" + activity.getPackageName())));
+            } catch (Exception e) {
+                try { activity.startActivity(new android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Exception ignored) { }
+            }
+        });
+        return true;
+    }
+
+    /** True once when the app was opened by tapping the update notification. */
+    @JavascriptInterface
+    public boolean consumeOpenUpdate() {
+        try { return activity instanceof MainActivity && ((MainActivity) activity).takeOpenUpdate(); } catch (Exception e) { return false; }
+    }
+
     /** Asks for the notification permission (Android 13+); if the system will not ask again, opens the app's notification settings instead. */
     @JavascriptInterface
     public boolean askNotif() {
