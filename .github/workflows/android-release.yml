@@ -88,8 +88,8 @@ jobs:
       - name: Verify signer matches the release key
         run: |
           APK=app/build/outputs/apk/full/release/app-full-release.apk
-          SIGNER=$("$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$APK" \
-            | grep -m1 'SHA-1 certificate digest' | sed 's/.*: //')
+          "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$APK" | tee /tmp/certs.txt
+          SIGNER=$(grep -oE '[0-9a-f]{40}' /tmp/certs.txt | head -1)
           echo "signer_sha1=$SIGNER"
           [ "$SIGNER" = "d230f8277492a189bede4e3dc2f9539b6b4d20b3" ] \
             || { echo "unexpected signer, refusing to publish"; exit 1; }
