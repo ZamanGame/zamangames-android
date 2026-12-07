@@ -1071,6 +1071,43 @@ public class Bridge {
         try { return ZgFcm.configured(activity) ? (ZgUpdateNotify.enabled(activity) ? "on" : "off") : "unconfigured"; } catch (Exception e) { return "unconfigured"; }
     }
 
+    /**
+     * Everything the updates screen needs to say why a push did or did not arrive. Permission and the token are
+     * read from the system; the topic is not readable from the system, so the app reports its own last attempt.
+     */
+    @JavascriptInterface
+    public String pushDiag() {
+        org.json.JSONObject o = new org.json.JSONObject();
+        try {
+            android.content.SharedPreferences sp = activity.getSharedPreferences("zg_push", android.content.Context.MODE_PRIVATE);
+            android.content.SharedPreferences up = activity.getSharedPreferences("zg_upd", android.content.Context.MODE_PRIVATE);
+            boolean allowed = ZgUpdateNotify.notificationsAllowed(activity);
+            boolean asked = android.os.Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED;
+            o.put("cfg", ZgFcm.configured(activity));
+            o.put("set", ZgUpdateNotify.enabled(activity));
+            o.put("perm", allowed ? "ok" : (asked ? "ask" : "off"));
+            o.put("sub", sp.getString("sub", ""));
+            o.put("subAt", sp.getLong("subAt", 0));
+            o.put("tok", sp.getString("tok", ""));
+            o.put("tokAt", sp.getLong("tokAt", 0));
+            o.put("pushAt", up.getLong("pushAt", 0));
+            o.put("pushCode", up.getInt("pushCode", 0));
+            o.put("shownAt", up.getLong("shownAt", 0));
+            o.put("shownCode", up.getInt("shownCode", 0));
+            o.put("notified", up.getInt("notified", 0));
+        } catch (Throwable ignored) { }
+        ZgFcm.refreshToken(activity);   // refreshed in the background; the next read shows the result
+        return o.toString();
+    }
+
+    /** A notification from the app itself: separates a phone/permission problem from a delivery problem. */
+    @JavascriptInterface
+    public boolean testNotif() { return ZgUpdateNotify.showTest(activity); }
+
+    /** Re-subscribes to the update topic now and records the result for pushDiag(). */
+    @JavascriptInterface
+    public void resubscribe() { ZgFcm.subscribeNow(activity, null); }
+
     /** True once when the app was opened by tapping the update notification. */
     @JavascriptInterface
     public boolean consumeOpenUpdate() {

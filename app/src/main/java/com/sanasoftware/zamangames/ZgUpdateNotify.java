@@ -16,6 +16,7 @@ import android.content.SharedPreferences;
 final class ZgUpdateNotify {
     static final String CHANNEL = "zg_updates";
     static final int JOB_ID = 4401;
+    static final int TEST_ID = 4499;
 
     private ZgUpdateNotify() { }
 
@@ -43,6 +44,39 @@ final class ZgUpdateNotify {
         try {
             if (code > 0) c.getSharedPreferences("zg_upd", Context.MODE_PRIVATE).edit().putInt("notified", code).apply();
         } catch (Throwable ignored) { }
+    }
+
+    /** Records that a notification was really drawn, so the updates screen can show when and for which version. */
+    static void markShown(Context c, int code) {
+        try { c.getSharedPreferences("zg_upd", Context.MODE_PRIVATE).edit().putLong("shownAt", System.currentTimeMillis()).putInt("shownCode", code).apply(); } catch (Throwable ignored) { }
+    }
+
+    /**
+     * A notification the app raises for itself. No server, no topic, no Firebase: if this one does not appear,
+     * the problem is the phone's permission or channel, not the delivery.
+     */
+    static boolean showTest(Context c) {
+        try {
+            if (!notificationsAllowed(c)) return false;
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "تحديثات", NotificationManager.IMPORTANCE_HIGH));
+            Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pi = PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            String body = "لو شفت الرسالة دي يبقى إذن الإشعارات وقناة «تحديثات» شغالين على موبايلك. لو مظهرتش، المشكلة في إذن الإشعارات مش في السيرفر.";
+            Notification n = new Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher_mono)
+                .setLargeIcon(logoBitmap(c))
+                .setColor(0xFF2F81F7)
+                .setContentTitle("إشعار تجريبي من ألعاب زمان")
+                .setContentText("لو شفت دي يبقى الإشعارات شغالة على موبايلك.")
+                .setStyle(new Notification.BigTextStyle().bigText(body))
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setContentIntent(pi).setAutoCancel(true)
+                .build();
+            nm.notify(TEST_ID, n);
+            ZgLog.w("push", "test notification shown");
+            return true;
+        } catch (Throwable t) { ZgLog.w("push", "test notification failed: " + t.getClass().getSimpleName()); return false; }
     }
 
     /** The app logo (Z of squares) on a navy tile: the notification's large icon. */
@@ -100,6 +134,7 @@ final class ZgUpdateNotify {
                 .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_zg_later), "بعدين", later).build())
                 .build();
             nm.notify(JOB_ID, n);
+            markShown(c, code);
             markAnnounced(c, code);
             sp.edit().remove("wanted").apply();
             ZgLog.w("update", "notif shown code=" + code + " name=" + name);

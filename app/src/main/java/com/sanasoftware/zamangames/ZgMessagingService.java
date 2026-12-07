@@ -17,6 +17,7 @@ public class ZgMessagingService extends FirebaseMessagingService {
             int c = 0;
             try { c = Integer.parseInt(code == null ? "" : code.trim()); } catch (Exception ignored) { }
             ZgLog.w("push", "push received code=" + c + " name=" + name);
+            try { getSharedPreferences("zg_upd", MODE_PRIVATE).edit().putLong("pushAt", System.currentTimeMillis()).putInt("pushCode", c).apply(); } catch (Throwable ignored) { }
             ZgUpdateNotify.showUpdate(this, name == null ? "" : name, c);
         } catch (Throwable t) { ZgLog.w("push", "push handle failed: " + t.getClass().getSimpleName()); }
     }

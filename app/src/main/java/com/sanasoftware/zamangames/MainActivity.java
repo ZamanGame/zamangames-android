@@ -104,9 +104,13 @@ public class MainActivity extends Activity {
         if (u != null && "com.sanasoftware.zamangames".equals(u.getScheme()) && bridge != null) bridge.onGoogleRedirect(u);
     }
 
+    private long lastPushSync = 0;
+
     @Override
     protected void onResume() {
         super.onResume();
+        // the topic subscription is not readable from the system, so re-assert it when the app comes back
+        try { long now = System.currentTimeMillis(); if (now - lastPushSync > 3600_000L) { lastPushSync = now; if (!BuildConfig.PLAY) ZgFcm.sync(this); } } catch (Throwable ignored) { }
         try { if (web != null) web.evaluateJavascript("window.zgResume&&window.zgResume()", null); } catch (Exception ignored) { }
     }
 

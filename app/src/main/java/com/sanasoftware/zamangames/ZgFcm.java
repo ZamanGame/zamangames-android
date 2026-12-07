@@ -40,6 +40,40 @@ final class ZgFcm {
         } catch (Throwable t) { ZgLog.w("push", "init failed: " + t.getClass().getSimpleName()); return false; }
     }
 
+    interface Cb { void done(boolean ok, String detail); }
+
+    private static android.content.SharedPreferences sp(Context c) {
+        return c.getSharedPreferences("zg_push", Context.MODE_PRIVATE);
+    }
+
+    /**
+     * Subscribes now and records the real outcome, so the updates screen can show what happened and when.
+     * The system gives no way to ask "am I on this topic", so the app remembers its own last attempt.
+     */
+    static void subscribeNow(Context c, Cb cb) {
+        if (!init(c)) { sp(c).edit().putString("sub", "no-firebase").putLong("subAt", System.currentTimeMillis()).apply(); if (cb != null) cb.done(false, "no-firebase"); return; }
+        try {
+            FirebaseMessaging.getInstance().subscribeToTopic(TOPIC)
+                .addOnSuccessListener(v -> { sp(c).edit().putString("sub", "ok").putLong("subAt", System.currentTimeMillis()).apply(); ZgLog.w("push", "topic subscribe ok"); if (cb != null) cb.done(true, "ok"); })
+                .addOnFailureListener(e -> { String d = e.getClass().getSimpleName(); sp(c).edit().putString("sub", d).putLong("subAt", System.currentTimeMillis()).apply(); ZgLog.w("push", "topic subscribe failed: " + d); if (cb != null) cb.done(false, d); });
+        } catch (Throwable t) {
+            String d = t.getClass().getSimpleName();
+            sp(c).edit().putString("sub", d).putLong("subAt", System.currentTimeMillis()).apply();
+            ZgLog.w("push", "topic subscribe threw: " + d);
+            if (cb != null) cb.done(false, d);
+        }
+    }
+
+    /** Asks the system for the device's FCM token in the background and records whether one exists. */
+    static void refreshToken(Context c) {
+        if (!init(c)) { sp(c).edit().putString("tok", "no-firebase").putLong("tokAt", System.currentTimeMillis()).apply(); return; }
+        try {
+            FirebaseMessaging.getInstance().getToken()
+                .addOnSuccessListener(t -> sp(c).edit().putString("tok", t == null || t.isEmpty() ? "empty" : "ok").putLong("tokAt", System.currentTimeMillis()).apply())
+                .addOnFailureListener(e -> sp(c).edit().putString("tok", e.getClass().getSimpleName()).putLong("tokAt", System.currentTimeMillis()).apply());
+        } catch (Throwable t) { sp(c).edit().putString("tok", t.getClass().getSimpleName()).putLong("tokAt", System.currentTimeMillis()).apply(); }
+    }
+
     /** Subscribes or unsubscribes the device to the update topic, following the settings switch. */
     static void sync(Context c) {
         if (!init(c)) return;

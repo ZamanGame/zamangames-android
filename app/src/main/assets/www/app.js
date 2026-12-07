@@ -621,8 +621,43 @@
     var ps = ''; try { ps = A.pushState(); } catch (e) { }
     if (ps === 'unconfigured') t += ' الإشعار الفوري من السيرفر لسه مش متظبط في النسخة دي، والفحص الدوري شغال.';
     if ($('bgUpdHint')) $('bgUpdHint').textContent = t;
+    drawPushDiag();
   }
   if ($('bgUpdSw')) $('bgUpdSw').onclick = function () { try { A.setUpdateNotify(!A.getUpdateNotify()); } catch (e) { } drawUpd(); };
+  function agoAr(ms) {
+    if (!ms) return 'مفيش';
+    var d = Math.round((Date.now() - ms) / 1000);
+    if (d < 90) return 'من ' + d + ' ثانية';
+    if (d < 5400) return 'من ' + Math.round(d / 60) + ' دقيقة';
+    if (d < 172800) return 'من ' + Math.round(d / 3600) + ' ساعة';
+    return 'من ' + Math.round(d / 86400) + ' يوم';
+  }
+  // حالة الإشعارات: الإذن والتوكن من النظام، والاشتراك من آخر محاولة سجّلها التطبيق
+  function drawPushDiag() {
+    var d = null; try { d = JSON.parse(A.pushDiag() || 'null'); } catch (e) { }
+    if (!d) return;
+    if ($('pdPerm')) $('pdPerm').textContent = d.perm === 'ok' ? 'مسموح' : (d.perm === 'ask' ? 'مرفوض — لازم تسمح من النظام' : 'مقفول من إعدادات الموبايل');
+    var sub = 'مش معروف';
+    if (!d.cfg) sub = 'Firebase مش متظبط في النسخة دي';
+    else if (d.sub === 'ok') sub = 'مشترك — آخر محاولة نجحت ' + agoAr(d.subAt);
+    else if (d.sub) sub = 'فشل: ' + d.sub + ' ' + agoAr(d.subAt);
+    if ($('pdSub')) $('pdSub').textContent = sub;
+    if ($('pdTok')) $('pdTok').textContent = d.tok === 'ok' ? 'موجود' : (d.tok === 'no-firebase' ? 'مفيش Firebase' : (d.tok ? 'فشل: ' + d.tok : 'بيتقرا…'));
+    var last = d.pushAt ? ('وصل ' + agoAr(d.pushAt) + ' (كود ' + d.pushCode + ')') : 'مفيش';
+    if (d.shownAt) last = (last === 'مفيش' ? '' : last + ' · ') + 'ظهر ' + agoAr(d.shownAt) + ' (كود ' + d.shownCode + ')';
+    if ($('pdLast')) $('pdLast').textContent = last;
+  }
+  if ($('testNotifBtn')) $('testNotifBtn').onclick = function () {
+    var ok = false; try { ok = A.testNotif(); } catch (e) { }
+    say(ok ? 'بعتناه — بص على شريط الإشعارات.' : 'مقدرتش أطلع إشعار: إذن الإشعارات مقفول.', 3000, ok ? 'ok' : 'err');
+    setTimeout(drawPushDiag, 900);
+  };
+  if ($('resubBtn')) $('resubBtn').onclick = function () {
+    try { A.resubscribe(); } catch (e) { }
+    say('بنجدد الاشتراك…', 1500, 'ok');
+    setTimeout(drawPushDiag, 1800);
+    setTimeout(drawPushDiag, 3600);
+  };
   drawUpd();
   // opened from the update notification: go straight to the update box
   try { if (A.consumeOpenUpdate && A.consumeOpenUpdate()) { manualUpd = true; A.checkUpdate(true); } } catch (e) { }
