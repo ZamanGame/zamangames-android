@@ -55,11 +55,11 @@ LATEST_ID=$(curl -fsS -H "$AUTH" -H "$ACCEPT" "$API/releases/tags/android-latest
 curl -fsSL "https://github.com/$REPO/releases/download/android-latest/manifest.json" -o /tmp/manifest-old.json 2>/dev/null \
   || echo '{"schema":1,"cores":[]}' > /tmp/manifest-old.json
 jq --arg rt "$TAG" --arg vn "$VERSION_NAME" --argjson vc "$VERSION_CODE" \
-   --arg url "$URL" --arg sha "$SHA" --arg notes "$NOTES" \
+   --arg url "$URL" --arg sha "$SHA" --arg notes "$NOTES" --argjson sz "$SIZE" \
    '.schema = (.schema // 1)
     | .generated_at = (now | todate)
     | .release_tag = $rt
-    | .latest_apk = {version_name:$vn, version_code:$vc, url:$url, sha256:$sha, notes_ar:$notes}
+    | .latest_apk = {version_name:$vn, version_code:$vc, url:$url, sha256:$sha, notes_ar:$notes, size_bytes:$sz}
     | .cores = (.cores // [])' /tmp/manifest-old.json > /tmp/manifest-new.json
 
 curl -fsS -H "$AUTH" -H "$ACCEPT" "$API/releases/$LATEST_ID/assets" \

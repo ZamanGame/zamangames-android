@@ -24,7 +24,8 @@ final class UpdateCheck {
             if (code <= currentCode || !url.startsWith(URL_PREFIX) || url.length() > 600) return no;
             return new JSONObject().put("newer", true).put("code", code).put("name", a.optString("version_name", "")).put("url", url)
                 .put("sha256", a.optString("sha256", "").toLowerCase(java.util.Locale.ROOT).matches("[0-9a-f]{64}") ? a.optString("sha256").toLowerCase(java.util.Locale.ROOT) : "")
-                .put("notes", a.optString("notes_ar", "").length() > 600 ? "" : a.optString("notes_ar", ""));
+                .put("notes", a.optString("notes_ar", "").length() > 600 ? "" : a.optString("notes_ar", ""))
+                .put("size", a.optLong("size_bytes", 0));
         } catch (Exception e) {
             return no;
         }

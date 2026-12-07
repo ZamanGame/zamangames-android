@@ -1084,6 +1084,7 @@ public class Bridge {
             boolean allowed = ZgUpdateNotify.notificationsAllowed(activity);
             boolean asked = android.os.Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED;
             o.put("cfg", ZgFcm.configured(activity));
+            o.put("gms", ZgFcm.gms(activity));
             o.put("set", ZgUpdateNotify.enabled(activity));
             o.put("perm", allowed ? "ok" : (asked ? "ask" : "off"));
             o.put("sub", sp.getString("sub", ""));
@@ -1103,6 +1104,19 @@ public class Bridge {
     /** A notification from the app itself: separates a phone/permission problem from a delivery problem. */
     @JavascriptInterface
     public boolean testNotif() { return ZgUpdateNotify.showTest(activity); }
+
+    /**
+     * The local fallback for a phone where push cannot deliver (no Google services, or no FCM token):
+     * the check the app runs when it opens raises the update notification itself, once per version.
+     */
+    @JavascriptInterface
+    public boolean notifyUpdate(int code, String name) {
+        try {
+            if (ZgFcm.tokenOk(activity)) return false;
+            ZgUpdateNotify.showUpdate(activity, name == null ? "" : name, code);
+            return true;
+        } catch (Throwable t) { return false; }
+    }
 
     /** Re-subscribes to the update topic now and records the result for pushDiag(). */
     @JavascriptInterface

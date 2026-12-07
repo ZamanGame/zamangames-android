@@ -40,6 +40,42 @@ final class ZgFcm {
         } catch (Throwable t) { ZgLog.w("push", "init failed: " + t.getClass().getSimpleName()); return false; }
     }
 
+    /**
+     * The real error the device got, not just the exception class: the FirebaseMessaging code and
+     * message, plus the installation cause when there is one. This is what the status line shows.
+     */
+    static String code(Throwable e) {
+        String d;
+        // getErrorCode() only exists on FirebaseMessagingException; ask for it reflectively so this compiles
+        // against whatever messaging version ships, and fall back to the class name when it is not there.
+        String ec = null;
+        try { ec = String.valueOf(e.getClass().getMethod("getErrorCode").invoke(e)); } catch (Throwable ignored) { }
+        d = (ec == null || "null".equals(ec) ? e.getClass().getSimpleName() : ec) + " | " + e.getMessage();
+        Throwable c = e.getCause();
+        if (c != null && c != e) {
+            String s = c.getClass().getSimpleName();
+            d += " | cause=" + s + (c.getMessage() == null ? "" : ": " + c.getMessage());
+        }
+        if (d.length() > 200) d = d.substring(0, 200);
+        return d;
+    }
+
+    /** Google Play services on the device: what FCM needs, and what the status line shows. */
+    static String gms(Context c) {
+        try {
+            android.content.pm.PackageManager pm = c.getPackageManager();
+            android.content.pm.PackageInfo pi = pm.getPackageInfo("com.google.android.gms", 0);
+            String v = pi.versionName != null ? pi.versionName : String.valueOf(pi.versionCode);
+            boolean on = pm.getApplicationInfo("com.google.android.gms", 0).enabled;
+            return (on ? "ok:" : "off:") + v;
+        } catch (Throwable t) { return "missing"; }
+    }
+
+    /** True once the device really holds an FCM token: the push path works and needs no local fallback. */
+    static boolean tokenOk(Context c) {
+        try { return "ok".equals(sp(c).getString("tok", "")); } catch (Throwable t) { return false; }
+    }
+
     interface Cb { void done(boolean ok, String detail); }
 
     private static android.content.SharedPreferences sp(Context c) {
@@ -55,9 +91,9 @@ final class ZgFcm {
         try {
             FirebaseMessaging.getInstance().subscribeToTopic(TOPIC)
                 .addOnSuccessListener(v -> { sp(c).edit().putString("sub", "ok").putLong("subAt", System.currentTimeMillis()).apply(); ZgLog.w("push", "topic subscribe ok"); if (cb != null) cb.done(true, "ok"); })
-                .addOnFailureListener(e -> { String d = e.getClass().getSimpleName(); sp(c).edit().putString("sub", d).putLong("subAt", System.currentTimeMillis()).apply(); ZgLog.w("push", "topic subscribe failed: " + d); if (cb != null) cb.done(false, d); });
+                .addOnFailureListener(e -> { String d = code(e); sp(c).edit().putString("sub", d).putLong("subAt", System.currentTimeMillis()).apply(); ZgLog.w("push", "topic subscribe failed: " + d); if (cb != null) cb.done(false, d); });
         } catch (Throwable t) {
-            String d = t.getClass().getSimpleName();
+            String d = code(t);
             sp(c).edit().putString("sub", d).putLong("subAt", System.currentTimeMillis()).apply();
             ZgLog.w("push", "topic subscribe threw: " + d);
             if (cb != null) cb.done(false, d);
@@ -70,8 +106,8 @@ final class ZgFcm {
         try {
             FirebaseMessaging.getInstance().getToken()
                 .addOnSuccessListener(t -> sp(c).edit().putString("tok", t == null || t.isEmpty() ? "empty" : "ok").putLong("tokAt", System.currentTimeMillis()).apply())
-                .addOnFailureListener(e -> sp(c).edit().putString("tok", e.getClass().getSimpleName()).putLong("tokAt", System.currentTimeMillis()).apply());
-        } catch (Throwable t) { sp(c).edit().putString("tok", t.getClass().getSimpleName()).putLong("tokAt", System.currentTimeMillis()).apply(); }
+                .addOnFailureListener(e -> sp(c).edit().putString("tok", code(e)).putLong("tokAt", System.currentTimeMillis()).apply());
+        } catch (Throwable t) { sp(c).edit().putString("tok", code(t)).putLong("tokAt", System.currentTimeMillis()).apply(); }
     }
 
     /** Subscribes or unsubscribes the device to the update topic, following the settings switch. */
