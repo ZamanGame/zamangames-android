@@ -695,9 +695,24 @@
     else if (d.sub) sub = 'فشل: \u2066' + d.sub + '\u2069 ' + agoAr(d.subAt);
     if ($('pdSub')) $('pdSub').textContent = sub;
     if ($('pdTok')) $('pdTok').textContent = d.tok === 'ok' ? 'موجود' : (d.tok === 'no-firebase' ? 'مفيش Firebase' : (d.tok ? 'فشل: \u2066' + d.tok + '\u2069' : 'بيتقرا…'));
+    // «وصل» = الرسالة وصلت التطبيق. «الشريط» = النظام نفسه أكد إن الإشعار موجود في الشريط، مش إحنا اللي بنقول.
     var last = d.pushAt ? ('وصل ' + agoAr(d.pushAt) + ' (كود ' + d.pushCode + ')') : 'مفيش';
-    if (d.shownAt) last = (last === 'مفيش' ? '' : last + ' · ') + 'ظهر ' + agoAr(d.shownAt) + ' (كود ' + d.shownCode + ')';
     if ($('pdLast')) $('pdLast').textContent = last;
+    if ($('pdTray')) {
+      var tr = 'لسه محصلش';
+      if (d.trayAt) tr = (d.trayOk ? 'كان موجود في الشريط ' : 'اتحاول ومالقيناهوش في الشريط ') + agoAr(d.trayAt) + ' (كود ' + d.trayCode + ')';
+      $('pdTray').textContent = tr;
+    }
+    if ($('pdChan')) {
+      var im = d.chanImp;
+      var cn = im === 4 ? 'عالية — بتطلع heads-up'
+        : im === 3 ? 'افتراضية'
+        : im === 2 ? 'منخفضة — من غير heads-up'
+        : im === 1 ? 'صامتة'
+        : im === 0 ? 'مقفولة من إعدادات الموبايل'
+        : 'لسه ما اتعملتش';
+      $('pdChan').textContent = cn;
+    }
   }
   if ($('testNotifBtn')) $('testNotifBtn').onclick = function () {
     var ok = false; try { ok = A.testNotif(); } catch (e) { }

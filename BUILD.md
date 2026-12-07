@@ -67,6 +67,18 @@
 4. يرفع الـAPK على VirusTotal ويستنى النتيجة، ويفشل لو أي محرك رصد حاجة (`scripts/ci-virustotal.sh`).
 5. يرفع APK كـartifact، يعمل release `android-<versionName>`، ويحدّث `android-latest/manifest.json` (`scripts/ci-publish.sh`).
 
-الأسرار في إعدادات الريبو بس: `ZG_KEYSTORE_BASE64`, `ZG_KEYSTORE_PASSWORD`, `ZG_KEY_ALIAS`, `ZG_KEY_PASSWORD`, `RELEASES_TOKEN`, `VT_API_KEY`. المفتاح بيتفك في مجلد مؤقت وبيتمسح آخر الـjob.
+الأسرار في إعدادات الريبو بس: `ZG_KEYSTORE_BASE64`, `ZG_KEYSTORE_PASSWORD`, `ZG_KEY_ALIAS`, `ZG_KEY_PASSWORD`, `RELEASES_TOKEN`, `VT_API_KEY`, `FCM_SERVICE_ACCOUNT`. المفتاح بيتفك في مجلد مؤقت وبيتمسح آخر الـjob.
 
 النشر بيحصل مرة واحدة لكل رقم نسخة: لو عملت push من غير ما ترفع `versionCode`/`versionName`، الـworkflow بيبني ويطلع artifact وبس، ومش بيستبدل الملف المنشور.
+
+## الإشعار الفوري (FCM)
+
+الشكل المدعوم واللي بيشحن هو رسالة **notification + data** على توبك `zg_updates`:
+
+- `notification.title` و `notification.body`: أندرويد بيرسمها بنفسه، فبتظهر والتطبيق مقفول حتى لو عملية التطبيق مش شغالة.
+- `data`: `zg_open=update` و `code` و `name`: التطبيق بيقراها لما المستخدم يدوس على الإشعار.
+- `android.notification.channel_id = zg_updates` (قناة importance عالية)، `icon = ic_launcher_mono`، و `android.priority = high`.
+
+الشكل القديم (data-only) لسه موجود بـ `ZG_PUSH_MODE=data` للمقارنة بس، ومش هو اللي بيشحن: في اختبار 2026-12-08 كود التطبيق نفّذ `notify` وسجّل إن الإشعار ظهر، ومفيش حاجة ظهرت في شريط النظام (message id `6346444494332395836`)، بينما نفس المحتوى بالشكل notification ظهر (`3939087064434250796`).
+
+إشعارات الريلز بيبعتها `.github/workflows/android-release.yml` لوحده مرة واحدة لكل نسخة منشورة. الإرسال اليدوي من `.github/workflows/notify-push.yml` (inputs: `name`, `code`, `test`, `mode`)، و `test=1` معناها إن التطبيق يرسم البانر حتى لو النسخة دي اتعلنت قبل كده.

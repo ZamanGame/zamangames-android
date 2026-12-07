@@ -1095,6 +1095,10 @@ public class Bridge {
             o.put("pushCode", up.getInt("pushCode", 0));
             o.put("shownAt", up.getLong("shownAt", 0));
             o.put("shownCode", up.getInt("shownCode", 0));
+            o.put("trayAt", up.getLong("trayAt", 0));
+            o.put("trayCode", up.getInt("trayCode", 0));
+            o.put("trayOk", up.getBoolean("trayOk", false));
+            o.put("chanImp", up.getInt("chanImp", -1));
             o.put("notified", up.getInt("notified", 0));
         } catch (Throwable ignored) { }
         ZgFcm.refreshToken(activity);   // refreshed in the background; the next read shows the result

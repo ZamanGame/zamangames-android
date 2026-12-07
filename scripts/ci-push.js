@@ -1,6 +1,12 @@
 // Sends ONE high priority FCM message to the zg_updates topic after a release is published, so every
 // device gets the notification at the same second with the app closed.
 //
+// Supported payload shape (what ships): a notification + data message. Android draws the tray notification
+// itself, so it appears even when our app process never runs. The data part (zg_open=update, code, name)
+// still reaches the app when the user taps it. A data-only message is kept behind ZG_PUSH_MODE=data for
+// comparison, but it is not the shipping shape: on the test device our own draw ran and nothing showed in
+// the tray (message 6346444494332395836), while the notification shape did show (3939087064434250796).
+//
 // The Firebase service account JSON comes from the FCM_SERVICE_ACCOUNT GitHub secret (put there from the
 // vault, never from the repo). With no secret set this script prints why and exits 0: builds without push
 // stay green, they just do not announce.
@@ -66,6 +72,7 @@ function version() {
   // A manual test (ZG_PUSH_TEST=1) carries test=1 so the app draws the banner even when this version was
   // already announced on the device. Release pushes never carry it: a newer version shows, the same one never nags.
   const isTest = (process.env.ZG_PUSH_TEST || '').trim() === '1';
+  const mode = (process.env.ZG_PUSH_MODE || '').trim();
   const data = { zg_open: 'update', code: String(code), name: String(name) };
   if (isTest) data.test = '1';
   const message = {
@@ -75,6 +82,21 @@ function version() {
       android: { priority: 'high' }
     }
   };
+  if (mode !== 'data') {   // shipping shape: Android draws the tray notification itself; 'data' is the old data-only shape
+    // System-rendered test: Android draws this from the notification payload even when our app process never
+    // runs, so it answers "did it reach the device" without our own drawing code in the way. Real release
+    // pushes stay data-only so the in-app banner and its "already announced" record stay the single path.
+    message.message.notification = {
+      title: 'فيه نسخة جديدة من ألعاب زمان',
+      body: 'النسخة ' + name + ' جاهزة. دوس تحديث.'
+    };
+    message.message.android.notification = {
+      channel_id: 'zg_updates',
+      icon: 'ic_launcher_mono',
+      color: '#2F81F7',
+      default_vibrate_timings: true
+    };
+  }
   const body = JSON.stringify(message);
   const out = await post('fcm.googleapis.com', '/v1/projects/' + sa.project_id + '/messages:send', body,
     { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok.access_token, 'Content-Length': Buffer.byteLength(body) });

@@ -96,6 +96,27 @@ final class ZgUpdateNotify {
         } catch (Throwable t) { ZgLog.w("update", "logo failed: " + t.getClass().getSimpleName()); return null; }
     }
 
+    /**
+     * The honest record of the last attempt: is the notification actually in the system tray (getActiveNotifications),
+     * and what importance does our channel really have. notify() can return with nothing on screen, which is exactly
+     * what made the old «ظهر» line claim a notification that was not there.
+     */
+    static void recordTray(Context c, int code) {
+        try {
+            SharedPreferences sp = c.getSharedPreferences("zg_upd", Context.MODE_PRIVATE);
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            boolean active = false;
+            try {
+                android.service.notification.StatusBarNotification[] all = nm.getActiveNotifications();
+                if (all != null) for (android.service.notification.StatusBarNotification s : all) if (s.getId() == JOB_ID) { active = true; break; }
+            } catch (Throwable ignored) { }
+            int imp = -1;
+            try { NotificationChannel ch = nm.getNotificationChannel(CHANNEL); if (ch != null) imp = ch.getImportance(); } catch (Throwable ignored) { }
+            sp.edit().putLong("trayAt", System.currentTimeMillis()).putInt("trayCode", code).putBoolean("trayOk", active).putInt("chanImp", imp).apply();
+            ZgLog.w("update", "tray active=" + active + " chanImp=" + imp + " code=" + code);
+        } catch (Throwable t) { ZgLog.w("update", "tray check failed: " + t.getClass().getSimpleName()); }
+    }
+
     /** Draws the update notification. The push and the open-time check both go through here, so they look the same. */
     static void showUpdate(Context c, String name, int code) { showUpdate(c, name, code, false); }
 
@@ -141,6 +162,7 @@ final class ZgUpdateNotify {
                 .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_zg_later), "بعدين", later).build())
                 .build();
             nm.notify(JOB_ID, n);
+            recordTray(c, code);   // ask the system whether it is really there, instead of trusting our own call
             markShown(c, code);
             if (code > lastAnnounced) markAnnounced(c, code);   // a test push never rewinds the record
             sp.edit().remove("wanted").apply();
