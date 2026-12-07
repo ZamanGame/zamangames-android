@@ -118,3 +118,24 @@ header .brand{min-width:0;flex:1 1 auto}header .brand h1{font-size:clamp(17px,5.
 .updBarTop .updBtn{background:#2f81f7;color:#fff;border:0;border-radius:10px;padding:6px 12px;font-size:14px;font-weight:600}
 .updBarTop .updBtn.ghost{background:transparent;color:#9dc4ff;font-weight:500}
 .updBarTop .updBtn[disabled]{opacity:.6}
+
+/* بحث الإعدادات + صندوق «إيه اللي بيترفع» */
+.setSearch{position:relative;margin:2px 0 12px}
+.setSearch input{width:100%;padding:13px 16px;border-radius:16px;border:1px solid var(--line);background:#0f1b2e;color:var(--text);font-size:16px;font-family:inherit;outline:none}
+.setSearch input::placeholder{color:#b6c8de;opacity:1}
+.setSearch input:focus{border-color:var(--acc2);box-shadow:0 0 0 3px rgba(143,193,234,.12)}
+.setSearchX{position:absolute;top:50%;inset-inline-start:10px;transform:translateY(-50%);width:28px;height:28px;border:0;border-radius:50%;background:rgba(255,255,255,.1);color:var(--text);font-size:14px;line-height:1;cursor:pointer}
+#setRoot.searching>.scard,#setRoot.searching>.acctCard{display:none}
+#setHits .scard{margin-top:0}
+#setHits .srow .st{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+#setHits .srow b{font-size:16px;font-weight:600}
+#setHits .srow small{font-size:12.5px;color:var(--mut)}
+.setHitEmpty{color:var(--mut);font-size:15px;padding:12px 4px}
+.set.flash{animation:zgFlash 1.4s ease}
+@keyframes zgFlash{0%{box-shadow:inset 0 0 0 2px var(--acc2)}100%{box-shadow:inset 0 0 0 2px transparent}}
+.whyBox{margin:10px 0 0;border-top:1px solid rgba(255,255,255,.08);padding-top:10px}
+.whyBox summary{cursor:pointer;color:var(--acc2);font-size:15px;font-weight:700;list-style:none}
+.whyBox summary::-webkit-details-marker{display:none}
+.whyBox summary:after{content:' \2039';display:inline-block;transform:rotate(-90deg);margin-inline-start:6px;font-size:13px;transition:transform .15s}
+.whyBox[open] summary:after{transform:rotate(90deg)}
+.whyBox p{margin:10px 0 0}
