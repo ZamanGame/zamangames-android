@@ -364,11 +364,17 @@ class PlayerActivity : ComponentActivity() {
                 var logged = 0L
                 while (!isDestroyed) {
                     try { Thread.sleep(1000) } catch (e: InterruptedException) { break }
-                    if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) { logged = 0L; continue }   // background freeze is not an ANR
-                    val blocked = android.os.SystemClock.elapsedRealtime() - alive.get()
-                    if (blocked >= 3000 && blocked - logged >= 4000) {
+                    if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) { logged = 0L; alive.set(android.os.SystemClock.elapsedRealtime()); continue }   // background freeze is not an ANR
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    val blocked = nowMs - alive.get()
+                    val st = mainT.stackTrace
+                    // An idle main thread parked in nativePollOnce is not a block, and a gap over a minute is a stale timestamp
+                    // (the system kills a real ANR at ~5 s). Both used to produce bogus 1146 s / 8118 s reports.
+                    val idle = st.isNotEmpty() && (st[0].methodName == "nativePollOnce" || st[0].className == "android.os.MessageQueue")
+                    if (blocked > 60000) { alive.set(nowMs); logged = 0L }
+                    else if (blocked >= 3000 && !idle && blocked - logged >= 4000) {
                         logged = blocked
-                        ZgLog.w("ANR-watch", "UI thread blocked " + blocked / 1000 + "s while resumed, sys=$sys; stack: " + mainT.stackTrace.take(14).joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber })
+                        ZgLog.w("ANR-watch", "UI thread blocked " + blocked / 1000 + "s while resumed, sys=$sys; stack: " + st.take(14).joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber })
                     } else if (blocked < 1500) logged = 0L
                 }
             }, "zg-watchdog"); th.isDaemon = true; th.start()

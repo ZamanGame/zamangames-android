@@ -148,6 +148,12 @@ final class GoogleSync {
         authRetried = false;
         authT0 = System.currentTimeMillis(); authTx = Long.toHexString(System.nanoTime() & 0xffffffffL);
         stage("AUTH_BUTTON_CLICKED", authEnv());
+        // gms_8 UNREGISTERED_ON_API_CONSOLE means this signing key is not in the Google Cloud project: the Play-services sheet
+        // can only fail again on the same build, so go straight to the browser path that does work. A new build tries GMS once more.
+        if (prefs.getInt("g_skip_gms_vc", -1) == BuildConfig.VERSION_CODE && startBrowserSignIn()) {
+            stage("AUTH_GMS_SKIPPED", "last attempt was gms_8 (UNREGISTERED_ON_API_CONSOLE) on vc=" + BuildConfig.VERSION_CODE);
+            return true;
+        }
         stage("AUTH_REQUEST_CREATED", "api=AuthorizationClient scopes=drive.appdata,email,profile");
         try {
             Identity.getAuthorizationClient(activity).authorize(request())
@@ -158,7 +164,7 @@ final class GoogleSync {
                             else onAuthorized(r);
                         } catch (Exception e) { ZgLog.w("gsync", "resolution failed", e); event("error", "gms_ui", ""); }
                     })
-                    .addOnFailureListener(e -> { ZgLog.w("gsync", "authorize failed", e); stage("AUTH_FAILED", "stage=authorize code=" + errCode(e) + " " + errDetail(e)); if (!startBrowserSignIn()) event("error", errCode(e), ""); });
+                    .addOnFailureListener(e -> { ZgLog.w("gsync", "authorize failed", e); stage("AUTH_FAILED", "stage=authorize code=" + errCode(e) + " " + errDetail(e)); if (e instanceof com.google.android.gms.common.api.ApiException && ((com.google.android.gms.common.api.ApiException) e).getStatusCode() == 8) prefs.edit().putInt("g_skip_gms_vc", BuildConfig.VERSION_CODE).apply(); if (!startBrowserSignIn()) event("error", errCode(e), ""); });
             return true;
         } catch (Throwable e) { ZgLog.w("gsync", "no play services?", e); event("error", "gms_missing", ""); return false; }
     }
@@ -180,7 +186,7 @@ final class GoogleSync {
         String code = "cancelled";
         if (data != null) {
             try { Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(data); }
-            catch (com.google.android.gms.common.api.ApiException e) { code = "gms_" + e.getStatusCode(); stage("AUTH_FAILED", "stage=consent_result code=" + code + " " + errDetail(e)); }
+            catch (com.google.android.gms.common.api.ApiException e) { code = "gms_" + e.getStatusCode(); stage("AUTH_FAILED", "stage=consent_result code=" + code + " " + errDetail(e)); if (e.getStatusCode() == 8) prefs.edit().putInt("g_skip_gms_vc", BuildConfig.VERSION_CODE).apply(); }
             catch (Exception ignored) { ZgLog.w("gsync", "ignored error at line 133", ignored); }
         }
         final String fallback = code;

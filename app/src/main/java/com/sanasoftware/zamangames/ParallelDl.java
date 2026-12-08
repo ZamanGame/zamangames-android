@@ -20,6 +20,9 @@ final class ParallelDl {
 
     private static final int BUF = 1 << 18;
 
+    /** The host does not resolve: the phone is offline or DNS is dead. Retrying a DNS failure 5 times per part x 4 parts x 6 passes is pointless. */
+    static final class Offline extends IOException { Offline(String m) { super(m); } }
+
     /** Result of probing: final URL after redirects and the total size; null when ranges are not supported. */
     private static final class Probe { String url; long total; }
 
@@ -49,7 +52,8 @@ final class ParallelDl {
 
     /** Returns the file size when the whole file is now in {@code part}; -1 when parallel download does not apply (nothing was written). Throws IOException when it must be retried. */
     static long fetch(final String url, final File part, File stateFile, final int parts, final Progress progress) throws IOException {
-        final Probe pr = probe(url);
+        final Probe pr;
+        try { pr = probe(url); } catch (java.net.UnknownHostException uhe) { throw new Offline(String.valueOf(uhe.getMessage())); }
         if (pr == null || pr.total < 4_000_000L) return -1;
         final long total = pr.total;
         final long chunk = (total + parts - 1) / parts;
@@ -69,6 +73,7 @@ final class ParallelDl {
         }
         final String[] cur = { pr.url };
         final IOException[] fail = { null };
+        final boolean[] offline = { false };
         Thread[] th = new Thread[parts];
         for (int i = 0; i < parts; i++) {
             final int idx = i; final long end = Math.min(total, (i + 1) * chunk);
@@ -76,6 +81,7 @@ final class ParallelDl {
                 try (RandomAccessFile f = new RandomAccessFile(part, "rw")) {
                     byte[] buf = new byte[BUF]; int attempt = 0;
                     while (pos.get(idx) < end) {
+                        if (offline[0]) return;
                         try {
                             HttpURLConnection c = open(cur[0], pos.get(idx), end - 1);
                             int code = c.getResponseCode();
@@ -89,9 +95,10 @@ final class ParallelDl {
                             attempt = 0;
                             if (pos.get(idx) < end) throw new IOException("short");
                         } catch (IOException e) {
+                            if (e instanceof java.net.UnknownHostException) { offline[0] = true; synchronized (fail) { if (fail[0] == null) fail[0] = e; } return; }
                             if (++attempt > 5) { synchronized (fail) { if (fail[0] == null) fail[0] = e; } return; }
                             ZgLog.w("update", "part " + idx + " retry " + attempt + ": " + e.getClass().getSimpleName() + " " + e.getMessage());
-                            try { Thread.sleep(1500L * attempt); } catch (InterruptedException ie) { return; }
+                            try { Thread.sleep(Math.min(20000L, 1500L * (1L << (attempt - 1)))); } catch (InterruptedException ie) { return; }
                         }
                     }
                 } catch (IOException e) { synchronized (fail) { if (fail[0] == null) fail[0] = e; } }
@@ -109,7 +116,7 @@ final class ParallelDl {
             if (!alive) break;
             try { Thread.sleep(300); } catch (InterruptedException e) { throw new IOException("interrupted"); }
         }
-        synchronized (fail) { if (fail[0] != null) throw fail[0]; }
+        synchronized (fail) { if (fail[0] != null) throw (offline[0] ? new Offline(String.valueOf(fail[0].getMessage())) : fail[0]); }
         for (int i = 0; i < parts; i++) if (pos.get(i) < Math.min(total, (i + 1) * chunk)) throw new IOException("incomplete");
         stateFile.delete();
         return total;

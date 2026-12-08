@@ -647,6 +647,8 @@ public class Bridge {
                 { StringBuilder hx0 = new StringBuilder(); for (byte b : md.digest()) hx0.append(String.format("%02x", b)); finishUpdate(out, part, tag, sha, hx0.toString(), done); }
             } catch (Exception e) {
                 ZgLog.w("update", "download failed: " + e.getClass().getSimpleName() + " " + e.getMessage(), e);
+                // A dead DNS/host is not a dropped connection: retrying 6 passes x 4 parts just hammers the radio (118 UnknownHostException in one report).
+                if (e instanceof ParallelDl.Offline || e instanceof java.net.UnknownHostException) { retry[0] = false; upd("{\"state\":\"error\",\"code\":\"network\"}"); return; }
                 if (e instanceof java.io.IOException) retry[0] = true; else upd("{\"state\":\"error\",\"code\":\"network\"}");
             }
         }
