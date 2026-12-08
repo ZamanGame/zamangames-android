@@ -9,8 +9,9 @@ package com.sanasoftware.zamangames;
  * while the main thread is healthy.
  */
 public class ZgApp extends android.app.Application {
-    /** uptime of the last main-thread tick, written by the main thread and read by the watcher. */
-    private static volatile long beat = 0L;
+    /** Uptime of the last sign of life from the main thread. Seeded at class load, so a stall during startup, before
+     *  the first tick, is caught too. Written by the main thread, read by the watcher. */
+    private static volatile long beat = android.os.SystemClock.uptimeMillis();
 
     @Override public void onCreate() {
         super.onCreate();
@@ -43,9 +44,7 @@ public class ZgApp extends android.app.Application {
                     while (true) {
                         try { Thread.sleep(500L); } catch (InterruptedException e) { return; }
                         try {
-                            long b = beat;
-                            if (b == 0L) continue;                                   // the app has not ticked yet
-                            long late = android.os.SystemClock.uptimeMillis() - b - 1000L;
+                            long late = android.os.SystemClock.uptimeMillis() - beat - 1000L;
                             if (late > 1500L && !dumped) {
                                 dumped = true;
                                 ZgLog.w("mainthread", "stall_ms=" + late + " blocked_at=" + mainStack());
