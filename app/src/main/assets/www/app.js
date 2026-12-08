@@ -414,6 +414,64 @@
   // Covers come back from Java as base64 on the UI thread. Apply a few per frame so a long list never freezes.
   var coverQ = [], coverBusy = false;
   function nextFrame(f) { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(f); else setTimeout(f, 16); }
+  // ---- غلاف اللعبة: أغلفة PS1 في libretro فيها شريط «PlayStation» أسود على الشمال.
+  // بنقيسه مرة واحدة لكل غلاف، ولو موجود بنكبّر ونزحزح الصورة بحيث الشريط يقع بره الإطار
+  // من غير تشويه، والباقي بيتقص من فوق وتحت بالتساوي زي object-fit:cover بالظبط.
+  var spineCache = {};
+  function spineRatio(im) {
+    try {
+      var W = im.naturalWidth || im.width, H = im.naturalHeight || im.height;
+      if (!W || !H) return 0;
+      var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      var cx = cv.getContext('2d'); if (!cx) return 0;
+      cx.drawImage(im, 0, 0);
+      var lim = Math.round(W * 0.26);
+      var data = cx.getImageData(0, 0, lim, H).data;
+      var step = Math.max(1, Math.round(H / 160));
+      var d = new Array(lim), x, y, i, dark, ys;
+      for (x = 0; x < lim; x++) {
+        dark = 0; ys = 0;
+        for (y = 0; y < H; y += step) {
+          i = (y * lim + x) * 4;
+          if (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2] < 50) dark++;
+          ys++;
+        }
+        d[x] = ys ? dark / ys : 0;
+      }
+      if (!(d[0] >= 0.92)) return 0;
+      var minW = Math.max(3, Math.round(W * 0.035)), maxW = Math.round(W * 0.22), sum;
+      for (x = minW; x <= maxW && x + 3 < lim; x++) {
+        if (d[x] < 0.85) continue;
+        if ((d[x + 1] + d[x + 2] + d[x + 3]) / 3 >= 0.45) continue;
+        sum = 0; for (i = 0; i <= x; i++) sum += d[i];
+        if (sum / (x + 1) < 0.45) continue;
+        return (x + 1) / W;
+      }
+      return 0;
+    } catch (e) { return 0; }
+  }
+  function fitCover(art, im, s) {
+    if (!(s > 0)) return;
+    var box = art.getBoundingClientRect(); if (!box.width || !box.height) return;
+    var W = im.naturalWidth, H = im.naturalHeight; if (!W || !H) return;
+    var sw = W * s, aw = W - sw; if (aw <= 0) return;
+    var k = Math.max(box.width / aw, box.height / H);
+    im.style.width = (W * k) + 'px'; im.style.height = (H * k) + 'px';
+    im.style.left = (box.width / 2 - (sw + aw / 2) * k) + 'px';
+    im.style.top = (box.height / 2 - H * k / 2) + 'px';
+    im.style.right = 'auto'; im.style.bottom = 'auto'; im.style.objectFit = 'fill';
+  }
+  function coverSpine(tile, path, im) {
+    var s = spineCache[path];
+    if (s === undefined) { s = spineRatio(im); spineCache[path] = s; }
+    if (s > 0) { im.__spine = s; fitCover(tile, im, s); }
+  }
+  function refitCovers() {
+    var ims = document.querySelectorAll('#games .gart img.cover, .contRow .tile img');
+    for (var i = 0; i < ims.length; i++) { if (ims[i].__spine > 0 && ims[i].parentNode) fitCover(ims[i].parentNode, ims[i], ims[i].__spine); }
+  }
+  if (window.addEventListener) window.addEventListener('resize', function () { setTimeout(refitCovers, 60); });
+
   function drainCovers() {
     var n = 0;
     while (coverQ.length && n < 3) {
@@ -424,6 +482,11 @@
         if (it.tile.querySelector('img.cover')) continue;
         it.tile.className = it.tile.className + ' hasCover';
         var im0 = document.createElement('img'); im0.src = c; im0.alt = ''; im0.decoding = 'async'; im0.className = 'cover';
+        (function (tile, path, im) {
+          function go() { coverSpine(tile, path, im); }
+          im.onload = go;
+          if (im.complete && im.naturalWidth) go();
+        })(it.tile, it.path, im0);
         it.tile.insertBefore(im0, it.tile.firstChild);
         continue;
       }
