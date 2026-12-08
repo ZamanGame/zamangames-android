@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       name:
-        description: 'Version name to announce, e.g. 0.47.55-alpha (empty = the version in app/build.gradle)'
+        description: 'Version name to announce, e.g. 0.47.61 (empty = the version in app/build.gradle)'
         required: false
         default: ''
       code:

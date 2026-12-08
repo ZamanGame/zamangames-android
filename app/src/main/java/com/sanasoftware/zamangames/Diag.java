@@ -25,7 +25,11 @@ final class Diag {
 
     private static SharedPreferences sp(Context c) { return c.getSharedPreferences("zg_diag", Context.MODE_PRIVATE); }
 
-    static boolean isTestBuild() { return BuildConfig.VERSION_NAME.contains("alpha") && !BuildConfig.PLAY; }
+    /**
+     * A sideloaded (non-Play) build. Was "versionName contains alpha" until the -alpha suffix was dropped in 1.0.0;
+     * the channel, not the name, decides: every build we publish ourselves is a sideload build, Play builds are not.
+     */
+    static boolean isTestBuild() { return !BuildConfig.PLAY; }
 
     /** "yes", "no" or "" (not asked yet). */
     static String choice(Context c) { return sp(c).getString("choice", ""); }
