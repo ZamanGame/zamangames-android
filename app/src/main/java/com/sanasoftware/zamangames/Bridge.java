@@ -1024,7 +1024,16 @@ public class Bridge {
         try {
             android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(android.content.Context.ACTIVITY_SERVICE);
             android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo(); am.getMemoryInfo(mi);
-            double gb = mi.totalMem / 1073741824.0; int cores = Runtime.getRuntime().availableProcessors();
+            // Raw numbers so the feed can tell a real 2 GB phone from a bad read: /proc/meminfo MemTotal (kB),
+            // ActivityManager totalMem (bytes) and memoryClass (MB). The tier uses totalMem, with meminfo as a fallback.
+            long meminfoKb = 0;
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/meminfo"))) {
+                String line; while ((line = r.readLine()) != null) { if (line.startsWith("MemTotal:")) { String[] parts = line.trim().split("\\s+"); if (parts.length > 1) meminfoKb = Long.parseLong(parts[1]); break; } }
+            } catch (Throwable ignored) { }
+            long totalBytes = mi.totalMem;
+            String ramSource = "activitymanager";
+            if (totalBytes <= 0 && meminfoKb > 0) { totalBytes = meminfoKb * 1024L; ramSource = "meminfo"; }
+            double gb = totalBytes / 1073741824.0; int cores = Runtime.getRuntime().availableProcessors();
             boolean lowRam = am.isLowRamDevice();
             String soc = android.os.Build.VERSION.SDK_INT >= 31 ? String.valueOf(android.os.Build.SOC_MODEL) : "";
             // Written by GlInfo when the player probes the GPU, so it is already known on every launch after the first.
@@ -1032,7 +1041,8 @@ public class Bridge {
             try { gpu = c.getSharedPreferences("zg_diag", android.content.Context.MODE_PRIVATE).getString("gpu", ""); } catch (Throwable ignored) { }
             DeviceTier.Tier tier = DeviceTier.pick(soc, android.os.Build.HARDWARE, gpu, gb, cores, lowRam);
             ZgLog.w("device", "tier=" + tier.level + " because=" + tier.reason + " ram_gb=" + String.format(java.util.Locale.US, "%.1f", gb)
-                    + " cores=" + cores + " gpu=" + (gpu == null || gpu.isEmpty() ? "unknown" : gpu) + " soc=" + (soc.isEmpty() ? "?" : soc));
+                    + " cores=" + cores + " gpu=" + (gpu == null || gpu.isEmpty() ? "unknown" : gpu) + " soc=" + (soc.isEmpty() ? "?" : soc)
+                    + " ram_kb_raw=" + meminfoKb + " ram_total_bytes=" + totalBytes + " memclass_mb=" + am.getMemoryClass() + " ram_source=" + ramSource);
             return tier.level;
         } catch (Throwable t) { }
         return "balanced";

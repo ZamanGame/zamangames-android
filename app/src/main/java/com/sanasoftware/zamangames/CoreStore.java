@@ -258,7 +258,8 @@ final class CoreStore {
             if (old != null && !old.equals(fn)) new File(dir(c), old).delete();
             return "ok";
         } catch (java.net.SocketTimeoutException te) {
-            ZgLog.w("cores", "install " + e.name + " timeout after " + (te.getMessage() == null ? "?" : te.getMessage()));
+            long have = tmp != null && tmp.isFile() ? tmp.length() : 0;
+            ZgLog.w("cores", "install " + e.name + " timeout after " + (te.getMessage() == null ? "?" : te.getMessage()) + " have_bytes=" + have + " want=" + e.size);
             return "timeout";
         } catch (java.io.FileNotFoundException fe) {
             File d2 = dir(c);
@@ -277,7 +278,7 @@ final class CoreStore {
         java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(e.url).openConnection();
         try {
             h.setConnectTimeout(15000);
-            h.setReadTimeout(45000);
+            h.setReadTimeout(90000);   // a stalled read on a mobile line is normal; 45 s gave up on a core mid-download
             h.setInstanceFollowRedirects(true);
             h.setUseCaches(false);
             h.setRequestProperty("Accept-Encoding", "identity");
