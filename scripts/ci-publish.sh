@@ -20,8 +20,18 @@ ASSET="zamangames-$BASE_NAME.apk"
 URL="https://github.com/$REPO/releases/download/$TAG/$ASSET"
 SHA=$(sha256sum "$APK" | cut -d' ' -f1)
 SIZE=$(stat -c %s "$APK")
-# User-facing Arabic notes: the commit subject with its version prefix stripped.
-NOTES=$(git log -1 --pretty=%s | sed -E 's/^[0-9][0-9.]*(-[a-z]+)? \(versionCode [0-9]+\): //')
+# User-facing Arabic notes: what the user reads before pressing تحديث, so plain Egyptian Arabic about what
+# changed for him. Source: release-notes/<versionName>.md, up to 3 "- " points joined with " + ".
+# The commit subject is only a fallback and it is usually technical, so it is never the preferred source.
+NOTES=""
+NOTES_FILE="release-notes/$VERSION_NAME.md"
+if [ -f "$NOTES_FILE" ]; then
+  NOTES=$(grep -E '^- ' "$NOTES_FILE" | head -3 | sed -E 's/^- //' | awk 'NR>1{printf " + "}{printf "%s" $0}')
+fi
+if [ -z "$NOTES" ]; then
+  NOTES=$(git log -1 --pretty=%s | sed -E 's/^[0-9][0-9.]*(-[a-z]+)? \(versionCode [0-9]+\): //')
+  echo "warning: no $NOTES_FILE, falling back to the commit subject (write the release-notes file instead)"
+fi
 
 echo "publishing $VERSION_NAME (versionCode $VERSION_CODE) size=$SIZE sha256=$SHA"
 
