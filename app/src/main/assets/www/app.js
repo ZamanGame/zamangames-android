@@ -284,6 +284,7 @@
       row.appendChild(acts);
       games.appendChild(row);
     });
+    nextFrame(fitNames);
     if (window.ZG_extrasUI) window.ZG_extrasUI.onGames(res.games, state.filter); // m20 extras hook
     if ($('devGrid') && window.ZG_home && !home) $('funRow').hidden = true;
     // feature hooks: search box shows only here; first time the library shows, the controls tour opens
@@ -385,6 +386,21 @@
     var map = {};
     try { (JSON.parse(A.getRecent() || '[]') || []).forEach(function (r) { if (r && r.path) map[r.path] = r.ts || 0; }); } catch (e) { }
     return map;
+  }
+  // m46: الاسم الطويل مبيقطعش كلمة لوحدها في سطر تاني (زي «2» لوحدها): بنوازن السطرين وبعدين نصغّر لحد 14px
+  function fitNames() {
+    var nodes = document.querySelectorAll('#games .gameRow .gname'), i, n, fs, guard;
+    var bal = false; try { bal = !!(window.CSS && CSS.supports && CSS.supports('text-wrap', 'balance')); } catch (e) { }
+    for (i = 0; i < nodes.length; i++) {
+      n = nodes[i]; n.style.fontSize = ''; fs = 18; guard = 0;
+      if (bal) { while (n.scrollHeight > n.clientHeight + 1 && fs > 14 && guard++ < 8) { fs -= 1; n.style.fontSize = fs + 'px'; } }
+      else {
+        // WebView قديم مش بيعرف يوازن السطرين: نخلي الاسم في سطر واحد بدل ما كلمة أو رقم يقع لوحده تحت
+        n.style.whiteSpace = 'nowrap';
+        while (n.scrollWidth > n.clientWidth + 1 && fs > 14 && guard++ < 8) { fs -= 1; n.style.fontSize = fs + 'px'; }
+        n.style.whiteSpace = '';
+      }
+    }
   }
   function whenAr(ts) {
     if (!ts) return '';
