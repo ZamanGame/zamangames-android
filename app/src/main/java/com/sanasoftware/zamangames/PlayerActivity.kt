@@ -95,6 +95,9 @@ class PlayerActivity : ComponentActivity() {
     private var userPickedHigh = false
     private var ps2AutoRes: String? = null      // PS2 resolution picked from the device tier; null = the user chose
     private var ps2AutoLogged = false
+    private var benchOn = false                 // PS2 bench window running (started from the in-game PS2 menu)
+    private var benchStart = 0L
+    private var benchBanner: android.widget.TextView? = null
     private val startedMs = android.os.SystemClock.elapsedRealtime()
     @Volatile private var loading = true
 
@@ -946,6 +949,7 @@ class PlayerActivity : ComponentActivity() {
             o.put("eespeed", sp.getString("ee_$gameKey", "100%") ?: "100%")
             o.put("gfile", java.io.File(intent.getStringExtra(X_PATH) ?: "").name).put("ps2", sys == "ps2").put("audioq", if(sp.getBoolean("ps2AudioQueue", true)) "1" else "0")
             o.put("gsthread", if(sp.getBoolean("ps2GsThreaded", false)) "1" else "0")
+            o.put("bench", if (benchOn) "1" else "0")
             o.put("perf", if(sp.getBoolean("showPerf", sp.getBoolean("showFps", false))) "1" else "0")
             o.put("shape", pictureShape()).put("orient", orientPref())
             o.put("quality", sp.getString("gq_$gameKey", "") ?: "").put("filter", sp.getString("gf_$gameKey", "") ?: "")
@@ -963,6 +967,7 @@ class PlayerActivity : ComponentActivity() {
                 "waitguard" -> sp.edit().putBoolean("ps2BoundedWait", v == "1").commit()
                 "audioq" -> sp.edit().putBoolean("ps2AudioQueue", v == "1").commit()
                 "gsthread" -> sp.edit().putBoolean("ps2GsThreaded", v == "1").commit()
+                "bench" -> if (v == "1") benchStart() else benchFinish()
                 "perf" -> sp.edit().putBoolean("showPerf", v == "1").commit()
                 "shape" -> { sp.edit().putString("pictureShape", v).commit(); applyShape() }
                 "orient" -> { sp.edit().putString("orient_$gameKey", v).commit(); applyOrientation() }
@@ -1003,6 +1008,67 @@ class PlayerActivity : ComponentActivity() {
             }
         } }
     }
+
+    /**
+     * PS2 bench, one button in the PS2 menu: clears the session samples and starts a measured window on the game
+     * already running, so the user only plays. The summary reads the same numbers the report would send.
+     */
+    private fun benchStart() {
+        benchOn = true; benchStart = android.os.SystemClock.elapsedRealtime()
+        fpsSamples.clear(); audioFill.clear(); phaseBuckets.clear()
+        ZgLog.w("bench", "started")
+        runOnUiThread {
+            try {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                benchBanner?.let { root.removeView(it) }
+                val t = android.widget.TextView(this)
+                t.text = "قياس الأداء شغال. العب دقيقتين، وبعدين افتح القائمة واضغط «ابعت القياس»."
+                t.setTextColor(0xFFFFFFFF.toInt()); t.textSize = 14f
+                t.setBackgroundColor(0xB3000000.toInt()); t.setPadding(24, 16, 24, 16)
+                val lp = FrameLayout.LayoutParams(-2, -2)
+                lp.gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+                lp.topMargin = 48
+                root.addView(t, lp); benchBanner = t
+            } catch (e: Throwable) { }
+        }
+    }
+
+    /** Ends the bench window and shows the Arabic summary with «ابعت» / «بعدين». Nothing is sent before the tap. */
+    private fun benchFinish() {
+        if (!benchOn) { toast("مفيش قياس شغال. اضغط «جرّب الأداء» الأول."); return }
+        benchOn = false
+        try { benchBanner?.let { b -> runOnUiThread { root.removeView(b) } }; benchBanner = null } catch (e: Throwable) { }
+        val secs = (android.os.SystemClock.elapsedRealtime() - benchStart) / 1000
+        val fps = fpsSamples.toIntArray()
+        val report = try {
+            Diag.sessionJson(this, gotFrame, fps, secs, if (audioFill.isEmpty()) -1 else audioFill.sum() / audioFill.size, lastTiming, lastTimeline, phaseBuckets.joinToString(";"))
+        } catch (e: Throwable) { null }
+        val avg = report?.optInt("fps_avg", 0) ?: 0
+        val p1 = report?.optInt("fps_p1", 0) ?: 0
+        val dropped = report?.optInt("dropped_frames", 0) ?: 0
+        val neck = when (report?.optString("bottleneck", "unknown")) {
+            "gpu" -> "المعالج الرسومي (GPU)"; "cpu" -> "المعالج (CPU)"; "mixed" -> "الاتنين مع بعض"; else -> "مش واضح"
+        }
+        ZgLog.w("bench", "summary secs=" + secs + " avg=" + avg + " p1=" + p1 + " dropped=" + dropped + " neck=" + neck)
+        runOnUiThread {
+            try {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val msg = "مدة القياس: " + secs + " ثانية\n" +
+                        "متوسط الإطارات: " + avg + " في الثانية\n" +
+                        "أدنى 1%: " + p1 + "\n" +
+                        "فريمات ساقطة: " + dropped + "\n" +
+                        "الاختناق: " + neck
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("نتيجة قياس PS2")
+                    .setMessage(msg)
+                    .setPositiveButton("ابعت") { _, _ -> try { Diag.sendNow(this, report); toast("اتبعت، شكرًا.") } catch (e: Throwable) { } }
+                    .setNegativeButton("بعدين") { _, _ -> }
+                    .show()
+            } catch (e: Throwable) { }
+        }
+    }
+
+    private fun toast(m: String) { try { runOnUiThread { android.widget.Toast.makeText(this, m, android.widget.Toast.LENGTH_LONG).show() } } catch (e: Throwable) { } }
 
     /** PS2 only. Writes the current session's lines (phase counters, ee_ns, ee_pc, settings, device) to a text file and opens the share sheet. */
     private fun sharePerfLog() {
