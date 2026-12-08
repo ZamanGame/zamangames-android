@@ -26,7 +26,7 @@ SIZE=$(stat -c %s "$APK")
 NOTES=""
 NOTES_FILE="release-notes/$VERSION_NAME.md"
 if [ -f "$NOTES_FILE" ]; then
-  NOTES=$(grep -E '^- ' "$NOTES_FILE" | head -3 | sed -E 's/^- //' | awk 'NR>1{printf " + "}{printf "%s" $0}')
+  NOTES=$(grep -E '^- ' "$NOTES_FILE" | head -3 | sed -E 's/^- //' | awk 'NR>1{printf " + "}{printf "%s", $0}')
 fi
 if [ -z "$NOTES" ]; then
   NOTES=$(git log -1 --pretty=%s | sed -E 's/^[0-9][0-9.]*(-[a-z]+)? \(versionCode [0-9]+\): //')
