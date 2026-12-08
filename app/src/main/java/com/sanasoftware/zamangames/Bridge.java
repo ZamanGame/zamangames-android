@@ -431,20 +431,6 @@ public class Bridge {
         return true;
     }
 
-    /** Opens the Android share sheet with text (used by "send the error log"). */
-    @JavascriptInterface
-    public boolean shareText(final String text) {
-        if (text == null || text.length() > 8000) return false;
-        activity.runOnUiThread(() -> {
-            try {
-                android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
-                i.setType("text/plain"); i.putExtra(android.content.Intent.EXTRA_TEXT, text);
-                activity.startActivity(android.content.Intent.createChooser(i, "ابعت سجل الأخطاء"));
-            } catch (Exception ignored) { }
-        });
-        return true;
-    }
-
     /** Diagnostics consent: "yes" / "no" / "" (not asked). enabled = what is effective now (test builds default on). */
     @JavascriptInterface
     public String diagState() { return Diag.choice(activity) + "|" + (Diag.enabled(activity) ? "on" : "off") + "|" + (Diag.isTestBuild() ? "test" : "public"); }

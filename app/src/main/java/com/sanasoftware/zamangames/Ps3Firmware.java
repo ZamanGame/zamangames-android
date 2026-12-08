@@ -12,7 +12,6 @@ import java.util.regex.Pattern;
 final class Ps3Firmware {
     static final String LIST = "http://fus01.ps3.update.playstation.net/update/ps3/list/us/ps3-updatelist.txt";
     static final long MIN_SIZE = 150L * 1024 * 1024, MAX_SIZE = 400L * 1024 * 1024;
-    // CDN=http://dus01.ps3.update.playstation.net/update/ps3/image/us/2026_0318_<md5>/PS3UPDAT.PUP;
     private static final Pattern CDN = Pattern.compile("CDN=(http://[a-z0-9]+\\.ps3\\.update\\.playstation\\.net/update/ps3/image/[a-z]+/[0-9]{4}_[0-9]{4}_([0-9a-f]{32})/PS3UPDAT\\.PUP);");
     interface Progress { void on(long done, long total); }
 

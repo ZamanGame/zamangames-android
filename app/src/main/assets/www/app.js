@@ -45,9 +45,7 @@
       row.style.cursor = 'pointer';
       row.onclick = function () {
         document.getElementById('notes').hidden = true;
-        var ub = $('updBar');
-        if (ub && ub.hidden) { manualUpd = true; try { A.checkUpdate(true); } catch (e) { } }
-        if (ub && !ub.hidden) ub.scrollIntoView && 0;
+        manualUpd = true; try { A.checkUpdate(true); } catch (e) { }
       };
     });
     var bd = document.getElementById('bellDot'); if (bd) bd.hidden = true;
@@ -609,7 +607,6 @@
   };
 
   var manualUpd = false;
-  var firstChk = true;
   function curVer() { try { return A.getVersion() || ''; } catch (e) { return ''; } }
   function whatsNew(s) {
     var parts = String(s || '').replace(/\s+/g, ' ').split(/[\n.،؛:!؟]|\s-\s/).map(function (x) { return x.trim(); }).filter(Boolean), out = '';
@@ -617,9 +614,8 @@
     if (!out && parts.length) { var w = parts[0].split(' '); while (w.length > 1 && w.join(' ').length > 80) w.pop(); out = w.join(' '); }
     return out;
   }
-  // ===== توست علوي + كارت التحديث =====
-  var updToastTimer = 0, updCardOpen = false, updMeta = { name: '', size: 0, notes: '' };
-  function toastHideLater(ms) { clearTimeout(updToastTimer); updToastTimer = setTimeout(function () { if (!updBusy && !updCardOpen) $('updBar').hidden = true; }, ms || 9000); }
+  // ===== كارت التحديث: السطح الوحيد للتحديث (مفيش توست) =====
+  var updCardOpen = false, updCardShown = false, updMeta = { name: '', size: 0, notes: '' };
   function mbTxt(b) { var v = Math.round(b / 104857.6) / 10; return String(v).replace(/\.0$/, '') + ' ميجا'; }
   var MARK_OK = '<svg class="rg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13l5 5L20 6"/></svg>';
   var MARK_X = '<svg class="rg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
@@ -633,7 +629,7 @@
     $('updRingSm').textContent = mode === 'done' ? 'اتحمّل واتأكدنا منه' : (mode === 'err' ? 'التحميل وقف' : (mode === 'wait' ? 'جاهز للتنزيل' : 'بيتحمّل'));
   }
   function openUpdCard() {
-    updCardOpen = true; clearTimeout(updToastTimer);
+    updCardOpen = true;
     $('updCard').hidden = false;
     $('updVer').textContent = updMeta.name + (updMeta.size > 0 ? ' · ' + mbTxt(updMeta.size) : '');
     var ul = $('updList'); ul.innerHTML = '';
@@ -644,22 +640,19 @@
     $('updCardGo').textContent = updReady ? 'ثبّت دلّوقتي' : 'نزّل التحديث';
     $('updCardGo').disabled = false;
   }
-  function closeUpdCard() { updCardOpen = false; $('updCard').hidden = true; if (!updBusy) toastHideLater(2500); }
+  function closeUpdCard() { updCardOpen = false; $('updCard').hidden = true; }
   function onUpdate(r) {
     if (r && r.newer) {
       var localN = false; try { localN = A.notifyUpdate(r.code, r.name || ''); } catch (e) { }
       if (!localN) { try { A.updateAnnounced(r.code); } catch (e) { } }
       updMeta.name = r.name || ''; updMeta.size = r.size || 0; updMeta.notes = r.notes || '';
-      var nm = String(r.name || '').replace(/[<>&]/g, '');
-      $('updText').innerHTML = 'تحديث <b>\u2066' + nm + '\u2069</b> ' + (updMeta.size > 0 ? '· ' + mbTxt(updMeta.size) : 'جاهز للتنزيل');
-      $('updProg').hidden = true; $('updInfo').textContent = ''; ringSet('wait');
-      $('updCardGo').textContent = 'نزّل التحديث'; $('updCardGo').disabled = false;
+      ringSet('wait');
       addNote('في تحديث جديد: الإصدار ' + '\u2068' + (r.name || '') + '\u2069', 'info');
-      $('updBar').hidden = false; toastHideLater(9000);
+      if (manualUpd || !updCardShown) { updCardShown = true; openUpdCard(); }
     }
     // no "latest version" banner (removed m46)
     else if (manualUpd) say(r && r.checked ? 'إنت على آخر إصدار.' : 'مقدرتش أفحص التحديثات. جرّب بعدين.');
-    manualUpd = false; firstChk = false;
+    manualUpd = false;
   }
   // شريط ثابت فوق: إيه اللي بيتحمّل ونسبته (كور المحاكي أو فيرموير PS3)، من غير ما المستخدم يدوّر عليه في قايمة التنزيلات.
   var cbTimer = 0;
@@ -758,36 +751,23 @@
   // تحديث التطبيق جوه التطبيق (m39): تحميل بشريط + sha256 + فتح مثبّت أندرويد، من غير متصفح
   var updReady = false, updBusy = false;
   function fmtMB(b) { return '\u2066' + (b / 1048576).toFixed(1) + ' MB\u2069'; }
-  function updLaterShow(on) { var l = $('updLater'); if (l) l.hidden = !on; }
   var UPD_ERR = { network: 'النت قطع. جرّب تاني.', http: 'ملف التحديث مش متاح دلوقتي.', sha: 'الملف اتحمّل بس مش مطابق (sha256). مسحناه، جرّب تاني.', bad_signature: 'الملف ده متوقّع بمفتاح مختلف عن التطبيق. مش هنثبّته.', bad_package: 'الملف ده مش نسخة أحدث من ألعاب زمان.', no_url: 'مفيش رابط تحديث.', no_sha: 'التحديث ده من غير بصمة أمان (sha256)، فمش هنثبّته.', install: 'معرفتش أفتح المثبّت.', missing: 'ملف التحديث مش موجود، جرّب تاني.' };
   var updLast = { t: 0, d: 0 };
   function onUpd(d) {
     if (!d) return;
-    var bar = $('updBar'), prog = $('updProg'), info = $('updInfo'), go = $('updGo'), fill = $('updFill');
-    bar.hidden = false;
-    if (d.state === 'start') { updBusy = true; updReady = false; prog.hidden = false; fill.style.width = '0'; updLaterShow(false); info.textContent = 'بنبدأ التحميل...'; go.disabled = true; go.textContent = 'بيحمّل...'; }
-    else if (d.state === 'progress') { prog.hidden = false; var p = d.total > 0 ? Math.min(100, Math.round(d.done * 100 / d.total)) : 0; fill.style.width = (d.total > 0 ? p : 50) + '%'; updLaterShow(false);
-      var nowMs = Date.now(), rate = 0;
-      if (updLast.t && nowMs > updLast.t && d.done > updLast.d) rate = (d.done - updLast.d) / ((nowMs - updLast.t) / 1000);
-      updLast = { t: nowMs, d: d.done };
-      info.textContent = d.total > 0 ? '\u2066' + p + '%\u2069' : ''; 
-      if (d.total > 0) { updMeta.size = d.total; var vs = $('updVer'); if (vs) vs.textContent = updMeta.name + ' · ' + fmtMB(d.done) + ' من ' + fmtMB(d.total); } }
-    else if (d.state === 'verifying') { fill.style.width = '100%'; info.textContent = 'بنتأكد من الملف (sha256)...'; }
-    else if (d.state === 'ready') { updLaterShow(true); addNote('اتحمّل التحديث واتأكدنا منه. جاهز للتثبيت.', 'ok'); updReady = true; info.textContent = 'اتحمّل واتأكدنا منه.'; }
-    else if (d.state === 'installing') { updLaterShow(true); updBusy = false; go.disabled = false; go.textContent = 'ثبّت دلوقتي'; info.textContent = 'ادوس "تثبيت" في شاشة أندرويد.'; }
-    else if (d.state === 'need_perm') { updBusy = false; go.disabled = false; go.textContent = 'ثبّت دلوقتي'; info.textContent = 'أندرويد محتاج إذنك مرة واحدة: فعّل "السماح من هذا المصدر" في الشاشة اللي فتحت، وارجع هنا وادوس "ثبّت دلوقتي".'; }
-    else if (d.state === 'error') { updLaterShow(true); addNote('التحديث فشل: ' + (UPD_ERR[d.code] || 'ماكملش') , 'err'); updBusy = false; go.disabled = false; go.textContent = updReady ? 'ثبّت دلّوقتي' : 'جرّب تاني'; prog.hidden = true; info.textContent = UPD_ERR[d.code] || 'التحديث ماكملش.'; }
-    // الكارت بيعكس نفس الحالة: دايرة النسبة، وزرار واحد
-    var cgo = $('updCardGo');
-    if (d.state === 'start') { ringSet('dl', 0); if (cgo) { cgo.textContent = 'بيحمّل...'; cgo.disabled = true; } }
-    else if (d.state === 'progress') { var cp = d.total > 0 ? Math.min(100, Math.round(d.done * 100 / d.total)) : 0; ringSet('dl', cp); if (updMeta.size <= 0 && d.total > 0) updMeta.size = d.total; }
-    else if (d.state === 'verifying') { ringSet('dl', 100); }
-    else if (d.state === 'ready' || d.state === 'installing') { ringSet('done'); if (cgo) { cgo.textContent = 'ثبّت دلّوقتي'; cgo.disabled = false; } }
-    else if (d.state === 'need_perm') { if (cgo) { cgo.textContent = 'ثبّت دلّوقتي'; cgo.disabled = false; } }
-    else if (d.state === 'error') { ringSet('err'); if (cgo) { cgo.textContent = 'جرّب تاني'; cgo.disabled = false; } }
+    var cgo = $('updCardGo'), vs = $('updVer');
+    if (d.state === 'start') { updBusy = true; updReady = false; ringSet('dl', 0); if (cgo) { cgo.textContent = 'بيحمّل...'; cgo.disabled = true; } }
+    else if (d.state === 'progress') {
+      var p = d.total > 0 ? Math.min(100, Math.round(d.done * 100 / d.total)) : 0;
+      ringSet('dl', p);
+      if (d.total > 0) { updMeta.size = d.total; if (vs) vs.textContent = updMeta.name + ' · ' + fmtMB(d.done) + ' من ' + fmtMB(d.total); }
+    }
+    else if (d.state === 'verifying') { ringSet('dl', 100); if (vs && updMeta.size > 0) vs.textContent = updMeta.name + ' · بنتأكد من الملف (sha256)...'; }
+    else if (d.state === 'ready') { addNote('اتحمّل التحديث واتأكدنا منه. جاهز للتثبيت.', 'ok'); updReady = true; ringSet('done'); if (cgo) { cgo.textContent = 'ثبّت دلّوقتي'; cgo.disabled = false; } if (vs && updMeta.size > 0) vs.textContent = updMeta.name + ' · ' + fmtMB(updMeta.size); }
+    else if (d.state === 'installing') { updBusy = false; ringSet('done'); if (cgo) { cgo.textContent = 'ثبّت دلّوقتي'; cgo.disabled = false; } }
+    else if (d.state === 'need_perm') { updBusy = false; if (cgo) { cgo.textContent = 'ثبّت دلّوقتي'; cgo.disabled = false; } if (vs) vs.textContent = 'أندرويد محتاج إذنك مرة واحدة: فعّل "السماح من هذا المصدر" في الشاشة اللي فتحت، وارجع هنا وادوس "ثبّت دلّوقتي".'; }
+    else if (d.state === 'error') { addNote('التحديث فشل: ' + (UPD_ERR[d.code] || 'ماكملش'), 'err'); updBusy = false; updReady = false; ringSet('err'); if (cgo) { cgo.textContent = 'جرّب تاني'; cgo.disabled = false; } if (vs) vs.textContent = updMeta.name + ' · ' + (UPD_ERR[d.code] || 'التحديث ماكملش.'); }
   }
-  $('updGo').onclick = function () { openUpdCard(); };
-  $('updClose').onclick = function () { $('updBar').hidden = true; };
   $('updCardGo').onclick = function () { if (updBusy) return; if (updReady) A.installUpdate(); else A.startUpdate(); };
   $('updCardLater').onclick = closeUpdCard;
   function notifOff() { try { return A.notifState() === 'off'; } catch (e) { return false; } }
@@ -895,7 +875,6 @@
   $('nav_lib').onclick = function () { navTo('lib', function () { closeOverlays(); state.filter = 'all'; state.query = ''; state.listAll = true; render(); try { window.scrollTo(0, 0); } catch (e) { } }); };
   $('nav_dl').onclick = function () { navTo('dl', function () { closeOverlays(); if (window.ZG_libUI) window.ZG_libUI.open(); else say('التحميل مش متاح دلوقتي.'); }); };
   $('nav_set').onclick = function () { navTo('set', function () { closeOverlays(); $('sheet').hidden = false; }); };
-  $('updLater').onclick = function () { if (!updBusy) $('updBar').hidden = true; };
   try { A.checkUpdate(true); } catch (e) { }
   if ($('verSet')) $('verSet').textContent = 'نسختك الحالية: ' + '\u2068' + curVer() + '\u2069';
   window.zgResume = function () { if (!updBusy) { try { A.checkUpdate(false); } catch (e) { } } };

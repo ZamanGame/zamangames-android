@@ -12,7 +12,7 @@
   function T(name, fn) { steps.push([name, fn]); }
   function ok(name, pass, note) { R.push({ name: name, pass: !!pass, note: note || '' }); }
   T('شريط التنقل السفلي', function () { var nb = $('botNav'); var r = nb.getBoundingClientRect(); ok('الشريط السفلي ظاهر بـ4 أزرار', vis(nb) && nb.querySelectorAll('.navBtn').length === 4 && getComputedStyle(nb).position === 'fixed', 'أزرار=' + nb.querySelectorAll('.navBtn').length); click($('nav_lib')); ok('المكتبة: بتعرض كل الألعاب', document.querySelectorAll('#games .game').length >= 5); click($('nav_home')); ok('الرئيسية: بترجّع كروت الأجهزة', document.querySelectorAll('.devCard').length >= 3 && !document.querySelector('#games .game')); click($('nav_set')); ok('إعدادات: بتفتح الإعدادات', vis($('sheet'))); $('sheet').hidden = true; });
-  T('نافذة التحديث في النص', function () { window.onZamanEvent('update', { newer: true, checked: true, name: '9.9', notes: '' }); var b = $('updBar'); var cs = getComputedStyle(b); ok('نافذة التحديث مودال في نص الشاشة وفوق الشريط', vis(b) && cs.position === 'fixed' && cs.alignItems === 'center' && cs.justifyContent === 'center'); click($('updLater')); ok('بعدين: بتقفل', !vis(b)); });
+  T('نافذة التحديث في النص', function () { window.onZamanEvent('update', { newer: true, checked: true, name: '9.9', notes: '' }); var b = $('updCard'); var cs = getComputedStyle(b); ok('كارت التحديث مودال في نص الشاشة وفوق الشريط', vis(b) && cs.position === 'fixed' && cs.alignItems === 'center' && cs.justifyContent === 'center'); ok('مفيش توست تحديث خالص', !$('updBar')); click($('updCardLater')); ok('بعدين: بتقفل', !vis(b)); });
   function openClose(name, openFn, ovId, closeFn) {
     T(name + ': يفتح', function () { openFn(); ok(name + ': يفتح', vis($(ovId)) || document.querySelector('#' + ovId + ':not([hidden])'), ovId); });
     T(name + ': يقفل', function () { closeFn(); ok(name + ': يقفل', !vis($(ovId)) || $(ovId).hidden, ovId); });
@@ -33,15 +33,15 @@
   T('فحص التحديث ونسخ السجل', function () { click($('checkUpd')); ok('زرار "افحص التحديثات"', count('checkUpdate') >= 1); click($('sheet') && byText('سجل', $('sheet'))); });
   T('تحديث التطبيق جوه التطبيق', function () {
     window.onZamanEvent('update', { newer: true, checked: true, name: '0.45.0-alpha', notes: '' });
-    ok('شريط التحديث ظاهر وزرار "حدّث دلوقتي"', vis($('updBar')) && /حدّث دلوقتي/.test($('updGo').textContent), $('updGo').textContent);
-    click($('updGo')); ok('الضغط بيبدأ التحميل (startUpdate) من غير متصفح', count('startUpdate') >= 1 && count('openUpdate') === 0);
+    ok('كارت التحديث ظاهر وزرار "نزّل التحديث"', vis($('updCard')) && /نزّل التحديث/.test($('updCardGo').textContent), $('updCardGo').textContent);
+    click($('updCardGo')); ok('الضغط بيبدأ التحميل (startUpdate) من غير متصفح', count('startUpdate') >= 1 && count('openUpdate') === 0);
     window.onZamanEvent('upd', { state: 'start' }); window.onZamanEvent('upd', { state: 'progress', done: 5242880, total: 20971520 });
-    ok('شريط التقدم: نسبة وحجم', /25%/.test($('updInfo').textContent) && /5\.0 MB/.test($('updInfo').textContent) && /20\.0 MB/.test($('updInfo').textContent) && $('updFill').style.width === '25%', $('updInfo').textContent);
-    window.onZamanEvent('upd', { state: 'verifying' }); ok('رسالة التأكد من sha256', /sha256/.test($('updInfo').textContent));
-    window.onZamanEvent('upd', { state: 'need_perm' }); ok('تلميح إذن "السماح من هذا المصدر" بالمصري', /السماح من هذا المصدر/.test($('updInfo').textContent) && /ثبّت دلوقتي/.test($('updGo').textContent));
-    window.onZamanEvent('upd', { state: 'ready' }); click($('updGo')); ok('"ثبّت دلوقتي" بينادي installUpdate', count('installUpdate') >= 1);
-    window.onZamanEvent('upd', { state: 'error', code: 'sha' }); ok('خطأ sha256 برسالة واضحة', /sha256/.test($('updInfo').textContent));
-    $('updBar').hidden = true;
+    ok('دايرة النسبة: 25% وحجم', /25%/.test($('updRingBig').textContent) && /5\.0 MB/.test($('updVer').textContent) && /20\.0 MB/.test($('updVer').textContent), $('updRingBig').textContent + ' | ' + $('updVer').textContent);
+    window.onZamanEvent('upd', { state: 'verifying' }); ok('رسالة التأكد من sha256', /sha256/.test($('updVer').textContent));
+    window.onZamanEvent('upd', { state: 'need_perm' }); ok('تلميح إذن "السماح من هذا المصدر" بالمصري', /السماح من هذا المصدر/.test($('updVer').textContent) && /ثبّت دلّوقتي/.test($('updCardGo').textContent));
+    window.onZamanEvent('upd', { state: 'ready' }); click($('updCardGo')); ok('"ثبّت دلّوقتي" بينادي installUpdate', count('installUpdate') >= 1);
+    window.onZamanEvent('upd', { state: 'error', code: 'sha' }); ok('خطأ sha256 برسالة واضحة', /sha256/.test($('updVer').textContent));
+    $('updCard').hidden = true;
   });
   T('فولدرات الأجهزة وذكرياتي مخفية', function () {
     var fb = $('foldersBtn'); ok('زرار "فولدرات الأجهزة وجهّز المجلدات" في الإعدادات', !!fb);
@@ -109,7 +109,7 @@
   });
   T('زرار Back', function () { ok('Back وهي المكتبة مفتوحة بيقفلها', window.zgBack() === true && !vis($('zgLib')), ''); click($('gear')); var n = 0; while (n < 4 && vis($('sheet'))) { if (window.zgBack() !== true) break; n++; } ok('Back وهي الإعدادات مفتوحة بيقفلها', !vis($('sheet')), 'ضغطات=' + n); });
   T('شرح الأزرار', function () { click($('gear')); var b = byText('شرح', $('sheet')); click(b); $('sheet').hidden = true; ok('شرح الأزرار بيفتح', window.ZG_tutorial && window.ZG_tutorial.isOpen(), ''); var nxt = $('zgTutNext'); for (var i = 0; i < 5 && nxt; i++) nxt.click(); if (window.ZG_tutorial.isOpen()) window.zgBack(); ok('شرح الأزرار بيخلص ويتقفل', !window.ZG_tutorial.isOpen()); });
-  T('بعد الإصدار الجديد', function () { window.onZamanEvent('update', { checked: true, newer: true, name: 'v9' }); ok('شريط التحديث بيظهر لما فيه إصدار جديد', !$('updBar').hidden); });
+  T('بعد الإصدار الجديد', function () { $('updCard').hidden = true; click($('checkUpd')); window.onZamanEvent('update', { checked: true, newer: true, name: 'v9' }); ok('الفحص اليدوي بيفتح كارت التحديث', !$('updCard').hidden); ok('مفيش توست تحديث خالص', !$('updBar')); });
   var i = 0;
   (function next() {
     if (i >= steps.length) { var sp = $('splash'); R.unshift({ name: 'السبلاش بيختفي لوحده', pass: !sp || sp.hidden || sp.style.display === 'none' || /gone/.test(sp.className), note: sp && sp.className }); $('__out').textContent = JSON.stringify(R); document.title = 'DONE'; return; }

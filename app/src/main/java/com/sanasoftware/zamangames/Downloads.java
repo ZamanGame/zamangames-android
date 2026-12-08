@@ -159,7 +159,6 @@ final class Downloads {
     }
 
     /** CHD v5. Returns {system, kind, logicalBytes}. A GD-ROM tag means Dreamcast. Everything else is read from the disc inside (ISO9660, SYSTEM.CNF, boot headers). */
-    static String sniffChd(RandomAccessFile r, long len) throws java.io.IOException { return sniffChdInfo(r, len)[0]; }
     static String[] sniffChdInfo(RandomAccessFile r, long len) throws java.io.IOException {
         String[] none = {"", "", String.valueOf(len)};
         if (len < 124) return none;

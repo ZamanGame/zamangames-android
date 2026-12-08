@@ -162,16 +162,24 @@ test('send log button shares the full log as a file; there is no copy button', (
   els.shareLog.onclick();
   assert.strictEqual(bridge.sharedFile, true);
 });
-test('update notice: shown only when the event says newer; button starts the in-app update; manual check explains', () => {
+test('update notice: the card is the only surface; it opens once, a manual check reopens it, and the button starts the in-app update', () => {
   const { win, els, bridge } = run(phone, []);
   assert.strictEqual(bridge.checked, true, 'checks for updates as soon as the app opens (m45)');
   bridge.checked = false;
   win.onZamanEvent('update', { newer: false, checked: false });
   win.onZamanEvent('update', { newer: true, name: '0.11.0', url: 'https://github.com/ZamanGame/x', notes: '' });
-  assert.strictEqual(els.updBar.hidden, false);
-  assert.match(els.updText.textContent, /0\.11\.0/);
-  els.updGo.onclick(); assert.ok(bridge.opened);
+  assert.strictEqual(els.updCard.hidden, false, 'the update card opens by itself');
+  assert.match(els.updVer.textContent, /0\.11\.0/);
+  assert.strictEqual(els.updBar, undefined, 'there is no update toast any more');
+  els.updCardLater.onclick();
+  assert.strictEqual(els.updCard.hidden, true);
+  win.onZamanEvent('update', { newer: true, name: '0.11.0', notes: '' });
+  assert.strictEqual(els.updCard.hidden, true, 'a background re-check does not pop the card again');
   els.checkUpd.onclick(); assert.strictEqual(bridge.checked, true);
+  win.onZamanEvent('update', { newer: true, name: '0.11.0', notes: '' });
+  assert.strictEqual(els.updCard.hidden, false, 'a manual check opens it');
+  els.updCardGo.onclick(); assert.ok(bridge.opened, 'the card button starts the download');
+  els.checkUpd.onclick();
   win.onZamanEvent('update', { newer: false, checked: false });
   assert.match(els.msg.textContent, /مقدرتش/);
 });

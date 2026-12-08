@@ -133,7 +133,6 @@ details summary{min-height:44px;line-height:44px;color:var(--mut)}
 .mvBtn{color:#7dd3fc;margin-inline-start:6px}
 .mvList{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0;max-height:46vh;overflow:auto}.mvList button{min-height:44px;border-radius:12px;border:1px solid #0465a6;background:#071f45;color:#e8edf4;font-size:14px;font-weight:700}
 
-.updProg{height:12px;border-radius:8px;background:#071f45;border:1px solid #0465a6;overflow:hidden;margin:10px 0 6px;direction:ltr}.updFill{height:100%;width:0;background:#22c55e;transition:width .25s}
 .fldBox{max-height:88vh;overflow:auto;text-align:start}.fldList{margin:10px 0}.fldRow{display:flex;justify-content:space-between;gap:8px;padding:7px 4px;border-bottom:1px solid #0465a6;font-size:14px}.fldDir{direction:ltr;font-weight:700;color:#7dd3fc}
 .fldPath{direction:ltr;text-align:left;font-size:13px;color:#7dd3fc;margin:4px 0 8px;word-break:break-all}
 
