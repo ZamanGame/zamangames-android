@@ -1125,6 +1125,10 @@ public class Bridge {
     @JavascriptInterface
     public void resubscribe() { ZgFcm.subscribeNow(activity, null); }
 
+    /** One line in the diagnostics log for the notification-tap path, so the feed can prove it ran. */
+    @JavascriptInterface
+    public void notifLog(String s) { try { ZgLog.w("notif", String.valueOf(s)); } catch (Throwable ignored) { } }
+
     /** True once when the app was opened by tapping the update notification. */
     @JavascriptInterface
     public boolean consumeOpenUpdate() {

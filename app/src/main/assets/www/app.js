@@ -858,7 +858,7 @@
   };
   drawUpd();
   // opened from the update notification: go straight to the update box
-  try { if (A.consumeOpenUpdate && A.consumeOpenUpdate()) { manualUpd = true; A.checkUpdate(true); } } catch (e) { }
+  try { var zgOu = (A.consumeOpenUpdate && A.consumeOpenUpdate()); if (A.notifLog) A.notifLog('boot openUpdate=' + zgOu); if (zgOu) { manualUpd = true; A.checkUpdate(true); } } catch (e) { }
   $('restoreHidden').onclick = function () { $('sheet').hidden = true; openHidden(); };
   $('aboutBtn').onclick = function () { $('sheet').hidden = true; $('about').hidden = false; try { $('verLine').textContent = 'الإصدار ' + '\u2068' + A.getVersion() + '\u2069'; } catch (e) { } };
   $('aboutClose').onclick = function () { $('about').hidden = true; };
@@ -877,7 +877,7 @@
   $('nav_set').onclick = function () { navTo('set', function () { closeOverlays(); $('sheet').hidden = false; }); };
   try { A.checkUpdate(true); } catch (e) { }
   if ($('verSet')) $('verSet').textContent = 'نسختك الحالية: ' + '\u2068' + curVer() + '\u2069';
-  window.zgResume = function () { if (!updBusy) { try { A.checkUpdate(false); } catch (e) { } } };
+  window.zgResume = function () { try { if (A.consumeOpenUpdate && A.consumeOpenUpdate()) { if (A.notifLog) A.notifLog('resume openUpdate=true'); manualUpd = true; A.checkUpdate(true); return; } } catch (e) { } if (!updBusy) { try { A.checkUpdate(false); } catch (e) { } } };
   window.zgOpenUpdate = function () { manualUpd = true; try { A.checkUpdate(true); } catch (e) { } };
   ['nav_set', 'nav_dl', 'nav_home'].forEach(function (id) { var b = $(id); if (b && b.addEventListener) b.addEventListener('click', function () { if (!updBusy) { try { A.checkUpdate(false); } catch (e) { } } }); });
   if (typeof setInterval === 'function') setInterval(function () { if (!document.hidden && !updBusy) { try { A.checkUpdate(false); } catch (e) { } } }, 2 * 60 * 1000);
