@@ -713,17 +713,26 @@ public class Bridge {
                 utx("UPDATE_INSTALL_REQUEST", "canRequestPackageInstalls=" + canInst + " sdk=" + android.os.Build.VERSION.SDK_INT + " file_bytes=" + f.length());
                 if (!canInst) {
                     upd("{\"state\":\"need_perm\"}");
-                    activity.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
+                    boolean opened = false;
+                    try { activity.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName()))); opened = true; } catch (Throwable ignored) { }
+                    if (!opened) openDownloadsFallback(f);
                     return;
                 }
                 Uri u = androidx.core.content.FileProvider.getUriForFile(activity, "com.sanasoftware.zamangames.fileprovider", f);
                 Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                 prefs().edit().putInt("updPendingCode", updCode).putString("updPendingTx", updTx).putInt("updFromCode", activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode).commit();
-                activity.startActivity(i);
+                try { activity.startActivity(i); } catch (android.content.ActivityNotFoundException noInstaller) { openDownloadsFallback(f); return; }
                 utx("UPDATE_INSTALL_LAUNCHED", "intent=ACTION_VIEW target_code=" + updCode);
                 upd("{\"state\":\"installing\"}");
             } catch (Exception e) { utx("UPDATE_INSTALL_RESULT", "success=false exc=" + e.getClass().getName() + " msg=" + String.valueOf(e.getMessage())); ZgLog.w("update", "install failed", e); upd("{\"state\":\"error\",\"code\":\"install\"}"); }
         });
+    }
+
+    /** Last resort when no installer can open the APK: open the download page and tell the user the file is already on the phone. */
+    private void openDownloadsFallback(File f) {
+        try { utx("UPDATE_INSTALL_FALLBACK", "file_bytes=" + f.length()); } catch (Throwable ignored) { }
+        try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ZamanGame/zamangames-releases/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) { }
+        upd("{\"state\":\"manual\"}");
     }
 
     // ---- own player (LibretroDroid, cores inside the APK) ----

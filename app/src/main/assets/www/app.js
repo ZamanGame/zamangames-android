@@ -766,6 +766,7 @@
     else if (d.state === 'ready') { addNote('اتحمّل التحديث واتأكدنا منه. جاهز للتثبيت.', 'ok'); updReady = true; ringSet('done'); if (cgo) { cgo.textContent = 'ثبّت دلّوقتي'; cgo.disabled = false; } if (vs && updMeta.size > 0) vs.textContent = updMeta.name + ' · ' + fmtMB(updMeta.size); }
     else if (d.state === 'installing') { updBusy = false; ringSet('done'); if (cgo) { cgo.textContent = 'ثبّت دلّوقتي'; cgo.disabled = false; } }
     else if (d.state === 'need_perm') { updBusy = false; if (cgo) { cgo.textContent = 'ثبّت دلّوقتي'; cgo.disabled = false; } if (vs) vs.textContent = 'أندرويد محتاج إذنك مرة واحدة: فعّل "السماح من هذا المصدر" في الشاشة اللي فتحت، وارجع هنا وادوس "ثبّت دلّوقتي".'; }
+    else if (d.state === 'manual') { updBusy = false; if (cgo) { cgo.textContent = 'افتح التنزيلات'; cgo.disabled = false; } if (vs) vs.textContent = 'التحديث اتنزّل على الموبايل. افتحه من مجلد التنزيلات (أو من صفحة التحميل اللي فتحت) وثبّته بإيدك.'; }
     else if (d.state === 'error') { addNote('التحديث فشل: ' + (UPD_ERR[d.code] || 'ماكملش'), 'err'); updBusy = false; updReady = false; ringSet('err'); if (cgo) { cgo.textContent = 'جرّب تاني'; cgo.disabled = false; } if (vs) vs.textContent = updMeta.name + ' · ' + (UPD_ERR[d.code] || 'التحديث ماكملش.'); }
   }
   $('updCardGo').onclick = function () { if (updBusy) return; if (updReady) A.installUpdate(); else A.startUpdate(); };
