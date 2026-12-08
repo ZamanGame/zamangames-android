@@ -969,6 +969,8 @@ class PlayerActivity : ComponentActivity() {
             try {
                 try { com.swordfish.libretrodroid.LibretroDroid.getPhaseStats().trim().let { if (it.isNotEmpty()) ZgLog.w("phase", it) } } catch (e: Throwable) { }
                 try { com.swordfish.libretrodroid.LibretroDroid.getPhaseStatsB().trim().let { if (it.isNotEmpty()) ZgLog.w("phase", it) } } catch (e: Throwable) { }
+                // One button: the same report the session end sends, so five minutes of play is enough data.
+                try { Diag.session(this, true, fpsSamples.toIntArray(), (android.os.SystemClock.elapsedRealtime() - startedMs) / 1000, if (audioFill.isEmpty()) -1 else audioFill.sum() / audioFill.size, lastTiming, lastTimeline, phaseBuckets.joinToString(";")) } catch (e: Throwable) { }
                 val all = ZgLog.readAll(this).split("\n")
                 val start = all.indexOfLast { it.contains(" player onCreate ") }.let { if (it < 0) 0 else it }
                 val keep = all.drop(start).filter { l -> l.contains(" phase ") || l.contains(" player ") || l.contains(" quality ") || l.contains(" profile ") || l.contains(" eespeed ") || l.contains(" device ") || l.contains(" threads ") || l.contains(" audio ") || l.contains(" settings ") || l.contains(" EXIT ") || l.contains(" NATIVE ") }

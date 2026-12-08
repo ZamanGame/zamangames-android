@@ -137,11 +137,37 @@ final class Diag {
                 if (!fs.timeline.isEmpty()) o.put("frame_timeline", fs.timeline);
             }
             if (phaseTimeline != null && !phaseTimeline.isEmpty()) o.put("phase_timeline", phaseTimeline.length() > 20000 ? phaseTimeline.substring(phaseTimeline.length() - 20000) : phaseTimeline);
+            // 0.1% low: the worst one frame in a thousand, next to the 1% low above.
+            o.put("fps_p0_1", percentile(s, 0.001));
+            // Dropped frames: frames slower than 33 ms in the steady state (past the 60 s warm-up).
+            { int dropped = 0; long droppedWarm = 0;
+              java.util.regex.Matcher bm = java.util.regex.Pattern.compile("b(\\d+) n=(\\d+) o20=(\\d+) o33=(\\d+)").matcher(timeline == null ? "" : timeline);
+              while (bm.find()) { int idx = Integer.parseInt(bm.group(1)); int over33 = Integer.parseInt(bm.group(4));
+                  if (idx >= FrameStats.WARM_BUCKETS) dropped += over33; else droppedWarm += over33; }
+              o.put("dropped_frames", dropped).put("dropped_frames_warm", droppedWarm); }
             { String all = ZgLog.readAll(c); String fp = frameFingerprints(all);
               StringBuilder t = new StringBuilder();
               if (broken || !fp.isEmpty()) { if (!fp.isEmpty()) t.append(fp).append('\n'); String tail = all.length() > 16_000 ? all.substring(all.length() - 16_000) : all; t.append(scrub(tail)); }
               String m = metricsTail(all); if (!m.isEmpty()) { if (t.length() > 0) t.append('\n'); t.append(m); }
               if (t.length() > 0) o.put("log_tail", t.toString()); }
+            { String all0 = ZgLog.readAll(c);
+              int gpuPct = -1, gpuDisj = -1;
+              try {
+                  java.util.regex.Matcher gm = java.util.regex.Pattern.compile("phase_v1b[^\n]*gpu_avg_us=(\\d+)[^\n]*gpu_disj=(\\d+)").matcher(all0);
+                  String lastGpu = null;
+                  while (gm.find()) lastGpu = gm.group(1) + "|" + gm.group(2);
+                  java.util.regex.Matcher wm = java.util.regex.Pattern.compile("phase_v1 [^\n]*wall_us=(\\d+)[^\n]*flips=(\\d+)").matcher(all0);
+                  String lastWin = null;
+                  while (wm.find()) lastWin = wm.group(1) + "|" + wm.group(2);
+                  if (lastGpu != null && lastWin != null) {
+                      String[] g = lastGpu.split("\\|"); String[] w = lastWin.split("\\|");
+                      long gpuAvg = Long.parseLong(g[0]); gpuDisj = Integer.parseInt(g[1]);
+                      long wall = Long.parseLong(w[0]); long flips = Long.parseLong(w[1]);
+                      if (wall > 0 && flips > 0 && gpuDisj == 0) gpuPct = (int) Math.min(100, Math.round(100.0 * gpuAvg * flips / wall));
+                  }
+              } catch (Throwable ignored) { }
+              o.put("gpu_busy_pct", gpuPct).put("gpu_disjoint", gpuDisj)
+               .put("bottleneck", gpuPct < 0 ? "unknown" : (gpuPct >= 80 ? "gpu" : (gpuPct <= 50 ? "cpu" : "mixed"))); }
             put(c, o);
             flush(c);
         } catch (Throwable ignored) { }
