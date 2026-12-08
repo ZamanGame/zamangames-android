@@ -117,20 +117,6 @@ final class Diag {
     static void session(Context c, boolean gotFrame, int[] fps, long seconds, int audioFill, String timingStats, String timeline, String phaseTimeline) {
         try {
             if (!enabled(c)) return;
-            put(c, sessionJson(c, gotFrame, fps, seconds, audioFill, timingStats, timeline, phaseTimeline));
-            flush(c);
-        } catch (Throwable ignored) { }
-    }
-
-    /** Queues and sends one report that a caller already built (the PS2 bench summary, once the user taps send). */
-    static void sendNow(Context c, JSONObject o) {
-        try { if (o == null) return; put(c, o); flush(c); } catch (Throwable ignored) { }
-    }
-
-    /** The session report itself, without queueing it, so the bench summary can show the same numbers it will send. */
-    static JSONObject sessionJson(Context c, boolean gotFrame, int[] fps, long seconds, int audioFill, String timingStats, String timeline, String phaseTimeline) {
-        try {
-            if (!enabled(c)) return null;
             int n = fps == null ? 0 : fps.length;
             int[] s = fps == null ? new int[0] : fps.clone(); java.util.Arrays.sort(s);
             int med = percentile(s, 0.50), p90 = percentile(s, 0.90), min = n == 0 ? 0 : s[0];
@@ -182,8 +168,9 @@ final class Diag {
               } catch (Throwable ignored) { }
               o.put("gpu_busy_pct", gpuPct).put("gpu_disjoint", gpuDisj)
                .put("bottleneck", gpuPct < 0 ? "unknown" : (gpuPct >= 80 ? "gpu" : (gpuPct <= 50 ? "cpu" : "mixed"))); }
-            return o;
-        } catch (Throwable ignored) { return null; }
+            put(c, o);
+            flush(c);
+        } catch (Throwable ignored) { }
     }
 
     private static double ms(int us) { return Math.round(us / 100.0) / 10.0; }

@@ -24,20 +24,6 @@
     if(S.ps2) seg(s1, 'تجميع الصوت PS2', 'audioq', [['1', 'شغّال'], ['0', 'متوافق']]);
     if(S.ps2) seg(s1, 'تسريع رسم PS2 (threading)', 'gsthread', [['1', 'شغّال'], ['0', 'زي الحالي']]);
     if(S.ps2) { seg(s1, 'سرعة المعالج (تجريبي)', 'eespeed', [['100%', 'عادي'], ['85%', '85%'], ['70%', '70%'], ['55%', '55%']]); var en = document.createElement('p'); en.style.cssText = 'font-size:12px;opacity:.8;margin:4px 2px 10px;line-height:1.5'; en.textContent = 'أسرع على بعض الألعاب، لكن ممكن لعبة تتكسر. للعبة دي بس.'; s1.appendChild(en); }
-    if (S.ps2) { var bh = document.createElement('h2'); bh.textContent = 'قياس الأداء'; s1.appendChild(bh);
-      var bRow = document.createElement('div'); bRow.className = 'seg';
-      var bb = document.createElement('button'); bb.textContent = String(S.bench) === '1' ? 'ابعت القياس' : 'جرّب الأداء';
-      bb.className = String(S.bench) === '1' ? 'on' : '';
-      bb.onclick = function () {
-        var running = String(S.bench) === '1';
-        call(function () { B.set('bench', running ? '0' : '1'); });
-        if (!running) { load(); draw(); say('القياس بدأ. اقفل القائمة والعب دقيقتين، وبعدين ارجع اضغط «ابعت القياس».'); try { if (B.close) B.close(); } catch (e) { } return; }
-        load(); draw();
-      };
-      bRow.appendChild(bb); s1.appendChild(bRow);
-      var bq = document.createElement('p'); bq.style.cssText = 'font-size:12px;opacity:.8;margin:4px 2px 10px;line-height:1.5';
-      bq.textContent = 'بيقسّم القياس جزئين: أول 60 ثانية (تسخين) وآخر 60 ثانية (الحالة الثابتة)، وبيعرض متوسط الإطارات وأدنى 1% والفريمات الساقطة والاختناق، وبعدها انت اللي تقرر تبعته ولا لأ.';
-      s1.appendChild(bq); }
     seg(s1, 'عداد الأداء', 'perf', [['0', 'مقفول'], ['1', 'شغّال']]);
     seg(s1, 'شكل الشاشة', 'shape', [['fill', 'ملء الشاشة'], ['orig', 'الأصلي'], ['43', '4:3']]);
     seg(s1, 'اتجاه الشاشة', 'orient', [['auto', 'تلقائي'], ['land', 'عرضي'], ['port', 'طولي']]);
