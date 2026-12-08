@@ -136,7 +136,11 @@ final class CoreStore {
     }
 
     /** Downloads, verifies and installs one core. Returns "ok", "same" (already installed) or a short error code. Never throws. */
-    interface Progress { void on(long done, long total); }
+    /** Byte progress of one core's download. The core name travels with it so several installs can share one sink. */
+    interface Progress { void on(String core, long done, long total); }
+
+    /** Progress plus the final verdict of a core during a full sync, so the UI can close the row it opened. */
+    interface SyncSink extends Progress { void done(String core, boolean ok, String code); }
 
     static String install(Context c, Entry e) { return install(c, e, null); }
 
@@ -147,17 +151,25 @@ final class CoreStore {
         if (BuildConfigPlay.on()) return "play";
         synchronized (INSTALL_LOCK) {
             String r = "error";
-            for (int attempt = 0; attempt < 3; attempt++) {
+            // A slow mobile line is the normal case, not an error: each retry resumes from the bytes already on disk,
+            // so extra attempts cost nothing already paid for.
+            final long[] backoff = {1000L, 3000L, 6000L};
+            for (int attempt = 0; attempt < backoff.length + 1; attempt++) {
                 r = installOnce(c, e, pr);
                 if (!isRetryable(r)) return r;
-                if (attempt < 2) { try { Thread.sleep(600L * (attempt + 1)); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; } }
+                if (attempt < backoff.length) {
+                    try { Thread.sleep(backoff[attempt]); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+                }
             }
             ZgLog.w("cores", "install " + e.name + " gave up after retries -> " + r);
             return r;
         }
     }
 
-    private static boolean isRetryable(String r) { return "error".equals(r) || "nofile".equals(r) || "size".equals(r) || "sha".equals(r) || "elf".equals(r) || "move".equals(r); }
+    static boolean isRetryable(String r) { return "error".equals(r) || "timeout".equals(r) || "nofile".equals(r) || "size".equals(r) || "sha".equals(r) || "elf".equals(r) || "move".equals(r); }
+
+    /** Bytes a Range request may keep: only a plausible prefix of the file, never a complete or oversized part. */
+    static long resumeFrom(long partLen, long total) { return partLen > 0 && total > 0 && partLen < total ? partLen : 0; }
 
     private static String freeMb(Context c) { try { android.os.StatFs f = new android.os.StatFs(c.getFilesDir().getAbsolutePath()); return String.valueOf(f.getAvailableBytes() / (1024 * 1024)); } catch (Throwable t) { return "?"; } }
 
@@ -216,24 +228,27 @@ final class CoreStore {
             }
             File d = dir(c);
             if (!d.isDirectory()) { try { d.delete(); } catch (Exception ig) { } d.mkdirs(); ZgLog.w("cores", "install " + e.name + " cores dir was not a directory, recreated isdir=" + d.isDirectory() + " free_mb=" + freeMb(c)); }
-            tmp = new File(d, e.name + ".part." + Long.toHexString(System.nanoTime()));
-            java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(e.url).openConnection();
-            h.setConnectTimeout(10000); h.setReadTimeout(20000); h.setInstanceFollowRedirects(true);
-            if (h.getResponseCode() != 200) return "http";
-            String host = h.getURL().getHost();
-            if (!(host.equals("github.com") || host.endsWith(".githubusercontent.com"))) return "host";
-            long tot = 0;
-            try (InputStream in = h.getInputStream(); FileOutputStream o = new FileOutputStream(tmp)) {
-                byte[] b = new byte[65536]; int n;
-                while ((n = in.read(b)) > 0) { tot += n; if (tot > e.size || tot > MAX_SIZE) { return "size"; } o.write(b, 0, n); if (pr != null) pr.on(tot, e.size); }
-            }
-            if (tot != e.size) return "size";
-            byte[] head = new byte[20];
-            try (InputStream in = new java.io.FileInputStream(tmp)) { if (in.read(head) < 20) return "elf"; }
-            if (!isArm64Elf(head)) return "elf";
-            if (!e.sha256.equals(sha256(tmp))) return "sha";
+            // The partial file is named after the build's sha, so it survives a broken connection and a later retry
+            // continues from the same bytes; a different build can never be resumed onto.
             String fn = "lib" + e.name + "_" + e.sha256.substring(0, 12) + ".so";
+            tmp = new File(d, "lib" + e.name + "_" + e.sha256.substring(0, 12) + ".part");
+            sweepParts(d, tmp.getName());
+            long have = resumeFrom(tmp.isFile() ? tmp.length() : 0, e.size);
+            if (have != (tmp.isFile() ? tmp.length() : 0)) { try { tmp.delete(); } catch (Exception ig) { } }
+            if (have > 0 && pr != null) pr.on(e.name, have, e.size);   // a resumed download shows its real starting point
+            if (have < e.size) {
+                if (pr != null && have == 0) pr.on(e.name, 0, e.size);   // the row appears at once, so a slow line never looks stuck
+                String tr = transfer(e, tmp, have, pr);
+                if (!tr.equals("ok")) return tr;
+            }
+            long tot = tmp.length();
+            if (tot != e.size) { ZgLog.w("cores", "install " + e.name + " size got=" + tot + " want=" + e.size); return "size"; }
+            byte[] head = new byte[20];
+            try (InputStream in = new java.io.FileInputStream(tmp)) { if (in.read(head) < 20) { tmp.delete(); return "elf"; } }
+            if (!isArm64Elf(head)) { tmp.delete(); return "elf"; }
+            if (!e.sha256.equals(sha256(tmp))) { tmp.delete(); return "sha"; }   // corrupt bytes are never resumed onto
             File dest = new File(dir(c), fn);
+            if (dest.isFile()) dest.delete();
             if (!tmp.renameTo(dest)) return "move";
             dest.setReadOnly();   // Android 14+ refuses to load a writable native library
             tmp = null;
@@ -242,12 +257,66 @@ final class CoreStore {
             s.put(e.name, ne); save(c, s);
             if (old != null && !old.equals(fn)) new File(dir(c), old).delete();
             return "ok";
+        } catch (java.net.SocketTimeoutException te) {
+            ZgLog.w("cores", "install " + e.name + " timeout after " + (te.getMessage() == null ? "?" : te.getMessage()));
+            return "timeout";
         } catch (java.io.FileNotFoundException fe) {
             File d2 = dir(c);
             ZgLog.w("cores", "install " + e.name + " nofile isdir=" + d2.isDirectory() + " canwrite=" + d2.canWrite() + " free_mb=" + freeMb(c) + " tmp=" + (tmp == null ? "null" : tmp.getName()) + " msg=" + fe.getMessage());
             return "nofile";
         } catch (Exception ex) { String m = String.valueOf(ex.getMessage()); if (m.length() > 120) m = m.substring(0, 120); ZgLog.w("cores", "install " + e.name + " exc " + ex.getClass().getName() + ": " + m.replaceAll("[?&]sig=[^&\\s]*|jwt=[^&\\s]*", "")); return "error"; }
         finally { if (tmp != null) tmp.delete(); }
+    }
+
+    /**
+     * One HTTP attempt for one core, continuing from the bytes already in `part` with a Range request.
+     * A core is up to 80 MB on a mobile line, so this waits far longer per read than a JSON call (8 s) does.
+     * Returns "ok" when the file is complete, "size" when the part or the server disagreed, or an error code.
+     */
+    private static String transfer(Entry e, File part, long have, Progress pr) throws Exception {
+        java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(e.url).openConnection();
+        try {
+            h.setConnectTimeout(15000);
+            h.setReadTimeout(45000);
+            h.setInstanceFollowRedirects(true);
+            h.setUseCaches(false);
+            h.setRequestProperty("Accept-Encoding", "identity");
+            if (have > 0) h.setRequestProperty("Range", "bytes=" + have + "-");
+            int code = h.getResponseCode();
+            boolean append;
+            if (code == 206 && have > 0) append = true;
+            else if (code == 200) append = false;              // server ignored the Range: start clean rather than splice
+            else if (code == 416) { try { part.delete(); } catch (Exception ig) { } return "size"; }
+            else return "http";
+            if (!allowedHost(h.getURL().getHost())) return "host";
+            long tot = append ? have : 0;
+            if (append) ZgLog.w("cores", "resuming " + e.name + " at " + have + "/" + e.size);
+            else if (have > 0) ZgLog.w("cores", "resume refused for " + e.name + ", restarting from 0");
+            try (InputStream in = h.getInputStream(); FileOutputStream o = new FileOutputStream(part, append)) {
+                byte[] b = new byte[65536]; int n;
+                while ((n = in.read(b)) > 0) {
+                    tot += n;
+                    if (tot > e.size || tot > MAX_SIZE) { try { part.delete(); } catch (Exception ig) { } return "size"; }
+                    o.write(b, 0, n);
+                    if (pr != null) pr.on(e.name, tot, e.size);
+                }
+            }
+            return "ok";
+        } finally { try { h.disconnect(); } catch (Exception ig) { } }
+    }
+
+    /** Only the project's own GitHub hosts may serve a core. */
+    static boolean allowedHost(String host) { return host != null && (host.equals("github.com") || host.endsWith(".githubusercontent.com")); }
+
+    /** Partial files for a different build (or the pre-resume naming) can never be continued: drop them. */
+    private static void sweepParts(File d, String keep) {
+        File[] fs = d.listFiles();
+        if (fs == null) return;
+        for (File f : fs) {
+            String n = f.getName();
+            if (n.equals(keep) || !(n.endsWith(".part") || n.contains(".part."))) continue;
+            try { if (f.delete()) ZgLog.w("cores", "removed stale partial " + n); } catch (Exception ig) { }
+        }
     }
 
     /** Fetches cores.json from the fixed cores release (silent on any failure) and installs what is missing or outdated. */
@@ -263,10 +332,12 @@ final class CoreStore {
         } catch (Exception e) { return null; }
     }
 
-    static String syncRemote(Context c) {
+    static String syncRemote(Context c) { return syncRemote(c, null); }
+
+    static String syncRemote(Context c, SyncSink sink) {
         if (BuildConfigPlay.on()) return "play";
         String j = fetchRemote();
-        return j == null ? "offline" : syncFromManifest(c, j);
+        return j == null ? "offline" : syncFromManifest(c, j, sink);
     }
 
     /**
@@ -295,13 +366,16 @@ final class CoreStore {
     static String errorCode(String r) { return "http".equals(r) || "offline".equals(r) || "error".equals(r) ? "network" : "play".equals(r) ? "core_play" : "nofile".equals(r) || "move".equals(r) ? "core_space" : "core_bad"; }
 
     /** Reads the cores list and installs what is missing or outdated. Needed = builds listed in the manifest that differ from what is installed. */
-    static String syncFromManifest(Context c, String manifestJson) {
+    static String syncFromManifest(Context c, String manifestJson) { return syncFromManifest(c, manifestJson, null); }
+
+    static String syncFromManifest(Context c, String manifestJson, SyncSink sink) {
         if (BuildConfigPlay.on()) return "play";
         int ok = 0, fail = 0;
         for (Entry e : parse(manifestJson)) {
             if (e.name.equals("rpcs3") && pick(c, "rpcs3") == null) continue;   // heavy PS3 core: downloaded only when the user opens a PS3 game
-            String r = install(c, e);
+            String r = install(c, e, sink);
             if (r.equals("ok")) ok++; else if (!r.equals("same")) { fail++; ZgLog.w("cores", "install " + e.name + " -> " + r); }
+            if (sink != null && !r.equals("same")) sink.done(e.name, r.equals("ok"), r.equals("ok") ? null : errorCode(r));
         }
         return ok + "/" + fail;
     }

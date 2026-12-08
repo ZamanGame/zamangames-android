@@ -507,7 +507,14 @@ public class Bridge {
                     return;
                 }
                 JSONObject r = UpdateCheck.parse(bodyTxt, code);
-                try { CoreStore.syncRemote(activity.getApplicationContext()); } catch (Exception ignored) { }
+                try {
+                    // The same rows the on-demand install shows: a core downloading in the background reports real bytes.
+                    final long[] coreLast = {0};
+                    CoreStore.syncRemote(activity.getApplicationContext(), new CoreStore.SyncSink() {
+                        public void on(String core, long done, long total) { long now = System.currentTimeMillis(); if (now - coreLast[0] > 300) { coreLast[0] = now; emit("core", coreEv(core, "progress", done, total, null)); } }
+                        public void done(String core, boolean ok, String code) { emit("core", coreEv(core, ok ? "done" : "error", 0, 0, code)); }
+                    });
+                } catch (Exception ignored) { }
                 p.edit().putLong("updLast", System.currentTimeMillis()).apply();
                 if (r.optBoolean("newer")) {
                     updateUrl = r.optString("url"); updateSha = r.optString("sha256", "");
@@ -743,7 +750,7 @@ public class Bridge {
                 for (CoreStore.Entry x : CoreStore.parse(json)) if (x.name.equals(name)) en = x;
                 if (en == null) { emit("core", coreEv(name, "error", 0, 0, "not_published")); return; }
                 final long[] last = {0};
-                String r = CoreStore.install(activity.getApplicationContext(), en, (d, t) -> { long now = System.currentTimeMillis(); if (now - last[0] > 300) { last[0] = now; emit("core", coreEv(name, "progress", d, t, null)); } });
+                String r = CoreStore.install(activity.getApplicationContext(), en, (core, d, t) -> { long now = System.currentTimeMillis(); if (now - last[0] > 300) { last[0] = now; emit("core", coreEv(core, "progress", d, t, null)); } });
                 if (r.equals("ok") || r.equals("same")) emit("core", coreEv(name, "done", en.size, en.size, null));
                 else emit("core", coreEv(name, "error", 0, 0, CoreStore.errorCode(r)));
             } catch (Exception e) { emit("core", coreEv(name, "error", 0, 0, "network")); }
@@ -766,7 +773,7 @@ public class Bridge {
                     if (json != null) for (CoreStore.Entry x : CoreStore.parse(json)) if (x.name.equals("rpcs3")) en = x;
                     if (en == null) { emit("core", coreEv("rpcs3", "error", 0, 0, json == null ? "network" : "not_published")); return; }
                     final long[] last = {0};
-                    String r = CoreStore.install(ctx, en, (d, tt) -> { long now = System.currentTimeMillis(); if (now - last[0] > 400) { last[0] = now; emit("core", coreEv("rpcs3", "progress", d, tt, null)); } });
+                    String r = CoreStore.install(ctx, en, (core, d, tt) -> { long now = System.currentTimeMillis(); if (now - last[0] > 400) { last[0] = now; emit("core", coreEv("rpcs3", "progress", d, tt, null)); } });
                     if (!(r.equals("ok") || r.equals("same"))) { emit("core", coreEv("rpcs3", "error", 0, 0, CoreStore.errorCode(r))); return; }
                     emit("core", coreEv("rpcs3", "done", en.size, en.size, null));
                 }

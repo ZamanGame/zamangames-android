@@ -20,6 +20,31 @@ public class CoreStoreTest {
         org.junit.Assert.assertFalse(CoreStore.bundledMatches("", ""));
     }
 
+    @org.junit.Test public void resumeKeepsOnlyAPlausiblePrefix() {
+        org.junit.Assert.assertEquals(50L, CoreStore.resumeFrom(50, 100));
+        org.junit.Assert.assertEquals(0L, CoreStore.resumeFrom(0, 100));
+        org.junit.Assert.assertEquals(0L, CoreStore.resumeFrom(100, 100));   // complete: nothing to fetch
+        org.junit.Assert.assertEquals(0L, CoreStore.resumeFrom(120, 100));   // longer than the file: start clean
+        org.junit.Assert.assertEquals(0L, CoreStore.resumeFrom(50, 0));
+    }
+
+    @org.junit.Test public void aTimeoutIsRetryableAndAnHttpErrorIsNot() {
+        org.junit.Assert.assertTrue(CoreStore.isRetryable("timeout"));
+        org.junit.Assert.assertTrue(CoreStore.isRetryable("sha"));
+        org.junit.Assert.assertFalse(CoreStore.isRetryable("http"));
+        org.junit.Assert.assertFalse(CoreStore.isRetryable("host"));
+        org.junit.Assert.assertFalse(CoreStore.isRetryable("ok"));
+        org.junit.Assert.assertFalse(CoreStore.isRetryable("same"));
+    }
+
+    @org.junit.Test public void onlyTheProjectsGithubHostsMayServeACore() {
+        org.junit.Assert.assertTrue(CoreStore.allowedHost("github.com"));
+        org.junit.Assert.assertTrue(CoreStore.allowedHost("objects.githubusercontent.com"));
+        org.junit.Assert.assertFalse(CoreStore.allowedHost("evil.example"));
+        org.junit.Assert.assertFalse(CoreStore.allowedHost("github.com.evil.example"));
+        org.junit.Assert.assertFalse(CoreStore.allowedHost(null));
+    }
+
     private static final String SHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private static String entry(String name, String url, String sha, long size, String abi) {
         return "{\"name\":\"" + name + "\",\"abi\":\"" + abi + "\",\"url\":\"" + url + "\",\"sha256\":\"" + sha + "\",\"size\":" + size + ",\"commit\":\"abcdef1\",\"source_url\":\"https://x\",\"license\":\"GPL\",\"systems\":[\"saturn\"]}";
