@@ -80,6 +80,23 @@ curl -fsS -X POST -H "$AUTH" -H 'Content-Type: application/json' \
   "https://uploads.github.com/repos/$REPO/releases/$LATEST_ID/assets?name=manifest.json" > /dev/null
 echo "manifest updated"
 
+# Fast host for the same manifest: GitHub Pages serves it from a CDN, far quicker than the
+# release-asset host from real devices. See docs/update-manifest-host.md.
+SITE_REPO_MAN="${SITE_REPO:-ZamanGame/zamangame.github.io}"
+MAN_B64=$(base64 -w0 /tmp/manifest-new.json)
+MAN_SHA=$(curl -s -H "$AUTH" -H "$ACCEPT" "https://api.github.com/repos/$SITE_REPO_MAN/contents/android/manifest.json" | jq -r '.sha // empty')
+if [ -n "${MAN_SHA:-}" ]; then
+  jq -nc --arg m "$MAN_B64" --arg s "$MAN_SHA" '{message:"manifest: update for release", content:$m, sha:$s, branch:"main"}' \
+    | curl -fsS -X PUT -H "$AUTH" -H "$ACCEPT" -H 'Content-Type: application/json' --data-binary @- \
+      "https://api.github.com/repos/$SITE_REPO_MAN/contents/android/manifest.json" > /dev/null \
+    && echo "manifest published to pages"
+else
+  jq -nc --arg m "$MAN_B64" '{message:"manifest: first publish", content:$m, branch:"main"}' \
+    | curl -fsS -X PUT -H "$AUTH" -H "$ACCEPT" -H 'Content-Type: application/json' --data-binary @- \
+      "https://api.github.com/repos/$SITE_REPO_MAN/contents/android/manifest.json" > /dev/null \
+    && echo "manifest published to pages (new file)"
+fi
+
 # The site follows a release the moment it is published: a repository_dispatch makes the site's
 # own workflow rewrite the download buttons immediately instead of waiting for its hourly sweep.
 SITE_REPO="${SITE_REPO:-ZamanGame/zamangame.github.io}"

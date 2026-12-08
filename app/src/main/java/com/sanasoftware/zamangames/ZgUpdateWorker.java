@@ -43,7 +43,7 @@ public final class ZgUpdateWorker extends Worker {
             Constraints k = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
             PeriodicWorkRequest w = new PeriodicWorkRequest.Builder(ZgUpdateWorker.class, EVERY_HOURS, TimeUnit.HOURS)
                 .setConstraints(k)
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.MINUTES)
                 .build();
             WorkManager.getInstance(c).enqueueUniquePeriodicWork(UNIQUE, ExistingPeriodicWorkPolicy.UPDATE, w);
             ZgLog.w("update", "periodic check scheduled every " + EVERY_HOURS + "h");
@@ -62,8 +62,8 @@ public final class ZgUpdateWorker extends Worker {
         try {
             if (!ZgUpdateNotify.enabled(c)) { ZgLog.w("update", "periodic skipped setting off"); return Result.success(); }
             if (!ZgUpdateNotify.notificationsAllowed(c)) { ZgLog.w("update", "periodic skipped notifications off"); return Result.success(); }
-            String body = fetch();
-            if (body == null) { ZgLog.w("update", "periodic offline"); return Result.retry(); }
+            String body = fetch(c);
+            if (body == null) { ZgLog.w("update", "periodic offline retry_in=15m"); return mayTryAgain(c) ? Result.retry() : Result.success(); }
             int cur = 0;
             try { cur = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionCode; } catch (Throwable ignored) { }
             JSONObject r = UpdateCheck.parse(body, cur);
@@ -77,18 +77,37 @@ public final class ZgUpdateWorker extends Worker {
         }
     }
 
-    /** The manifest text, or null (offline, not published, too big). Never throws. */
-    private static String fetch() {
-        try {
-            HttpURLConnection h = (HttpURLConnection) new URL(UpdateCheck.MANIFEST_URL).openConnection();
-            h.setConnectTimeout(8000); h.setReadTimeout(8000); h.setInstanceFollowRedirects(true); h.setUseCaches(false);
-            if (h.getResponseCode() != 200) return null;
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            try (InputStream in = h.getInputStream()) {
-                byte[] b = new byte[4096]; int n, tot = 0;
-                while ((n = in.read(b)) > 0) { tot += n; if (tot > 200_000) return null; bo.write(b, 0, n); }
+    /** The manifest text, or null (offline, not published, too big). Never throws. Two attempts, then the last known manifest. */
+    private static String fetch(Context c) {
+        String body = null;
+        for (int attempt = 1; attempt <= 2 && body == null; attempt++) {
+            body = UpdateCheck.fetch(attempt == 1 ? 6000 : 10000);
+        }
+        android.content.SharedPreferences p = c.getSharedPreferences("zaman", Context.MODE_PRIVATE);
+        if (body == null) {
+            String cached = p.getString("updManifest", "");
+            long at = p.getLong("updManifestAt", 0);
+            long age = System.currentTimeMillis() - at;
+            if (!cached.isEmpty() && at > 0 && age >= 0 && age < 7L * 24 * 3600 * 1000) {
+                ZgLog.w("update", "periodic using cached manifest age_ms=" + age);
+                return cached;
             }
-            return bo.toString("UTF-8");
-        } catch (Exception e) { return null; }
+            return null;
+        }
+        p.edit().putString("updManifest", body).putLong("updManifestAt", System.currentTimeMillis()).apply();
+        return body;
+    }
+
+    /** Attempts are capped per day so a failing host never turns into a request loop. */
+    private static final int ATTEMPTS_PER_DAY = 8;
+
+    private static boolean mayTryAgain(Context c) {
+        android.content.SharedPreferences p = c.getSharedPreferences("zaman", Context.MODE_PRIVATE);
+        String today = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
+        if (!today.equals(p.getString("updAttDay", ""))) { p.edit().putString("updAttDay", today).putInt("updAttN", 0).apply(); }
+        int n = p.getInt("updAttN", 0);
+        if (n >= ATTEMPTS_PER_DAY) return false;
+        p.edit().putInt("updAttN", n + 1).apply();
+        return true;
     }
 }

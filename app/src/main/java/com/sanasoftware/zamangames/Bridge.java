@@ -477,29 +477,6 @@ public class Bridge {
     /** Last known manifest is kept this long, so a slow network never means a missed update. */
     private static final long UPDATE_CACHE_MAX_AGE_MS = 7L * 24 * 3600 * 1000;
 
-    /** One manifest fetch with its own timeouts. Returns the JSON body, or null on any failure. */
-    private String fetchManifestOnce(int timeoutMs, String[] ctypeOut) {
-        try {
-            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(UpdateCheck.MANIFEST_URL).openConnection();
-            c.setConnectTimeout(timeoutMs); c.setReadTimeout(timeoutMs);
-            c.setInstanceFollowRedirects(true); c.setUseCaches(false);
-            c.setRequestProperty("Cache-Control", "no-cache");
-            int http = c.getResponseCode();
-            ctypeOut[0] = String.valueOf(c.getContentType());
-            if (http != 200) return null;
-            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-            try (java.io.InputStream in = c.getInputStream()) {
-                byte[] buf = new byte[4096]; int n, tot = 0;
-                while ((n = in.read(buf)) > 0) { tot += n; if (tot > 200_000) return null; bo.write(buf, 0, n); }
-            }
-            String body = bo.toString("UTF-8");
-            // A 200 with an HTML error page or a rate limit notice is not a manifest.
-            return body.trim().startsWith("{") ? body : null;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
     /** Checks at most every 45 seconds unless force. Two short attempts, then the last known manifest. The result arrives as an "update" event. */
     @JavascriptInterface
     public void checkUpdate(final boolean force) {
@@ -510,9 +487,8 @@ public class Bridge {
         pool.execute(() -> {
             final long tChk = System.currentTimeMillis();
             String bodyTxt = null; int attempt = 0; boolean fromCache = false;
-            String[] ct = new String[]{""};
             for (attempt = 1; attempt <= 2 && bodyTxt == null; attempt++) {
-                bodyTxt = fetchManifestOnce(attempt == 1 ? 2500 : 4000, ct);   // 2.5 s, then one retry at 4 s
+                bodyTxt = UpdateCheck.fetch(attempt == 1 ? 2500 : 4000);   // 2.5 s, then one retry at 4 s; fast host then GitHub inside each attempt
             }
             final long ms = System.currentTimeMillis() - tChk;
             if (bodyTxt == null) {
@@ -550,7 +526,7 @@ public class Bridge {
                 String sg = code + "|" + r.optInt("code") + "|" + r.optBoolean("newer");
                 if (!sg.equals(lastChk)) {
                     lastChk = sg;
-                    utx("UPDATE_METADATA_RECEIVED", "http=200 bytes=" + bodyTxt.length() + " ms=" + ms + " success=true source=" + (fromCache ? "cache" : "network") + " attempt=" + (fromCache ? 0 : (attempt - 1)) + (fromCache ? "" : " ctype=" + ct[0]));
+                    utx("UPDATE_METADATA_RECEIVED", "http=200 bytes=" + bodyTxt.length() + " ms=" + ms + " success=true source=" + (fromCache ? "cache" : "network") + " attempt=" + (fromCache ? 0 : (attempt - 1)) + (fromCache ? "" : " host=" + UpdateCheck.lastHost));
                     utx("UPDATE_VERSION_COMPARE", "installed_code=" + code + " remote_code=" + r.optInt("code") + " remote_name=" + r.optString("name") + " newer=" + r.optBoolean("newer") + " sha_in_manifest=" + (updateSha.length() == 64) + " url_host=" + (updateUrl == null ? "" : Uri.parse(updateUrl).getHost()));
                 }
                 r.put("checked", true);
