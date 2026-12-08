@@ -21,6 +21,7 @@
         <package android:name="com.retroarch.ra32" />
     </queries>
     <application
+        android:name=".ZgApp"
         android:allowNativeHeapPointerTagging="false"
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security"
