@@ -322,6 +322,7 @@ class PlayerActivity : ComponentActivity() {
             if (sys == "ps2") {
                 vars += Variable("play_audio_queue", if(spq.getBoolean("ps2AudioQueue", true)) "enabled" else "disabled")
                 vars += Variable("play_bounded_wait", if(spq.getBoolean("ps2BoundedWait", true)) "enabled" else "disabled")
+                vars += Variable("play_gs_threaded", if(spq.getBoolean("ps2GsThreaded", false)) "true" else "false")   // off = today's build; only if the user turns it on
                 // Experimental EE speed: only what the user chose for THIS game. No value saved = 100% (the profile and default stay as they are). Never automatic.
                 val eeUser = spq.getString("ee_$gameKey", null)
                 if (eeUser != null && eeUser in setOf("100%", "85%", "70%", "55%")) {
@@ -906,6 +907,7 @@ class PlayerActivity : ComponentActivity() {
             o.put("waitguard", if(sp.getBoolean("ps2BoundedWait", true)) "1" else "0")
             o.put("eespeed", sp.getString("ee_$gameKey", "100%") ?: "100%")
             o.put("gfile", java.io.File(intent.getStringExtra(X_PATH) ?: "").name).put("ps2", sys == "ps2").put("audioq", if(sp.getBoolean("ps2AudioQueue", true)) "1" else "0")
+            o.put("gsthread", if(sp.getBoolean("ps2GsThreaded", false)) "1" else "0")
             o.put("perf", if(sp.getBoolean("showPerf", sp.getBoolean("showFps", false))) "1" else "0")
             o.put("shape", pictureShape()).put("orient", orientPref())
             o.put("quality", sp.getString("gq_$gameKey", "") ?: "").put("filter", sp.getString("gf_$gameKey", "") ?: "")
@@ -922,6 +924,7 @@ class PlayerActivity : ComponentActivity() {
             when (key) {
                 "waitguard" -> sp.edit().putBoolean("ps2BoundedWait", v == "1").commit()
                 "audioq" -> sp.edit().putBoolean("ps2AudioQueue", v == "1").commit()
+                "gsthread" -> sp.edit().putBoolean("ps2GsThreaded", v == "1").commit()
                 "perf" -> sp.edit().putBoolean("showPerf", v == "1").commit()
                 "shape" -> { sp.edit().putString("pictureShape", v).commit(); applyShape() }
                 "orient" -> { sp.edit().putString("orient_$gameKey", v).commit(); applyOrientation() }

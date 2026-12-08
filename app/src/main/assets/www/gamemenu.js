@@ -10,7 +10,7 @@
     var row = document.createElement('div'); row.className = 'seg';
     opts.forEach(function (o) {
       var b = document.createElement('button'); b.textContent = o[1]; b.className = String(S[key]) === o[0] ? 'on' : '';
-      b.onclick = function () { call(function () { B.set(key, o[0]); }); S[key] = o[0]; if (/^(quality|filter|batt|profile|audioq|waitguard|eespeed)$/.test(key)) say('هتتطبق لما تفتح اللعبة تاني.'); draw(); };
+      b.onclick = function () { call(function () { B.set(key, o[0]); }); S[key] = o[0]; if (/^(quality|filter|batt|profile|audioq|waitguard|gsthread|eespeed)$/.test(key)) say('هتتطبق لما تفتح اللعبة تاني.'); draw(); };
       row.appendChild(b);
     });
     host.appendChild(row);
@@ -22,6 +22,7 @@
     var s1 = $('t1'), s2 = $('t2'); s1.textContent = ''; s2.textContent = '';
     if(S.ps2) seg(s1, 'حماية انتظار PS2', 'waitguard', [['1', 'شغّالة'], ['0', 'متوافق']]);
     if(S.ps2) seg(s1, 'تجميع الصوت PS2', 'audioq', [['1', 'شغّال'], ['0', 'متوافق']]);
+    if(S.ps2) seg(s1, 'تسريع رسم PS2 (threading)', 'gsthread', [['1', 'شغّال'], ['0', 'زي الحالي']]);
     if(S.ps2) { seg(s1, 'سرعة المعالج (تجريبي)', 'eespeed', [['100%', 'عادي'], ['85%', '85%'], ['70%', '70%'], ['55%', '55%']]); var en = document.createElement('p'); en.style.cssText = 'font-size:12px;opacity:.8;margin:4px 2px 10px;line-height:1.5'; en.textContent = 'أسرع على بعض الألعاب، لكن ممكن لعبة تتكسر. للعبة دي بس.'; s1.appendChild(en); }
     seg(s1, 'عداد الأداء', 'perf', [['0', 'مقفول'], ['1', 'شغّال']]);
     seg(s1, 'شكل الشاشة', 'shape', [['fill', 'ملء الشاشة'], ['orig', 'الأصلي'], ['43', '4:3']]);
