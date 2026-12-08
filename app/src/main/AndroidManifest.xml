@@ -6,8 +6,6 @@
     <!-- Notification when a new version is available (Android 13+ asks once). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Installing our own new version after the in-app update download (Android asks the user once to allow it). -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- All-files access: only so the app can create ZamanGames/<System> folders itself and read the games the user copies there. Android 10 uses the normal storage permission. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
