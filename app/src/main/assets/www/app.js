@@ -280,12 +280,13 @@
       more.onclick = function (ev) { ev.stopPropagation(); gameMenu(g); };
       var fav = el('button', 'delBtn favBtn' + (isFav ? ' on' : ''), isFav ? '\u2605' : '\u2606'); fav.type = 'button'; if (fav.setAttribute) { fav.setAttribute('aria-label', isFav ? 'شيل من المفضلة' : 'ضيف للمفضلة'); fav.setAttribute('aria-pressed', isFav ? 'true' : 'false'); }
       fav.onclick = function (ev) { ev.stopPropagation(); toggleFav(g.path); render(); };
-      var acts = el('div', 'rowActs'); acts.appendChild(fav); acts.appendChild(more);
-      row.appendChild(acts);
+      var acts = el('div', 'cardActs'); acts.appendChild(more); acts.appendChild(fav);
+      info.appendChild(acts);
       games.appendChild(row);
     });
     nextFrame(fitNames);
     if (window.ZG_extrasUI) window.ZG_extrasUI.onGames(res.games, state.filter); // m20 extras hook
+    nextFrame(placeCardActs);
     if ($('devGrid') && window.ZG_home && !home) $('funRow').hidden = true;
     // feature hooks: search box shows only here; first time the library shows, the controls tour opens
     if (window.ZG_searchUI) window.ZG_searchUI.onRender(true, res.games.length);
@@ -388,6 +389,17 @@
     return map;
   }
   // m46: الاسم الطويل مبيقطعش كلمة لوحدها في سطر تاني (زي «2» لوحدها): بنوازن السطرين وبعدين نصغّر لحد 14px
+  // m47: زرار الكارت (؟ / ☆ / ⋮) في عمود واحد على يمين الشريط، والحقّه بتاعة الغلاف تفضل نضيفة
+  function placeCardActs() {
+    var rows = document.querySelectorAll('#games .gameRow'), i, card, acts, gi;
+    for (i = 0; i < rows.length; i++) {
+      card = rows[i].querySelector('.game'); if (!card) continue;
+      acts = card.querySelector('.cardActs'); if (!acts) continue;
+      gi = card.querySelector('.ginfo');
+      if (gi && gi.parentNode !== acts) { gi.className = 'ginfo ctrl'; acts.appendChild(gi); }
+    }
+  }
+
   function fitNames() {
     var nodes = document.querySelectorAll('#games .gameRow .gname'), i, n, fs, guard;
     var bal = false; try { bal = !!(window.CSS && CSS.supports && CSS.supports('text-wrap', 'balance')); } catch (e) { }
