@@ -1044,6 +1044,7 @@ public class Bridge {
         try {
             prefs().edit().putBoolean("updateNotify", on).apply();
             ZgFcm.sync(activity);
+            if (on) ZgUpdateWorker.schedule(activity); else ZgUpdateWorker.cancel(activity);
             ZgLog.w("update", "bg notify set " + on);
         } catch (Exception e) { ZgLog.w("update", "setUpdateNotify failed: " + e.getClass().getSimpleName()); }
     }

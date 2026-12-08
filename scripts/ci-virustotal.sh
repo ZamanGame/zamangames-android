@@ -8,7 +8,12 @@ APK="${1:?usage: ci-virustotal.sh path/to/app.apk}"
 API=https://www.virustotal.com/api/v3
 SHA=$(sha256sum "$APK" | cut -d' ' -f1)
 
-UP=$(curl -fsS -m 600 -X POST "$API/files" -H "x-apikey: $VT_API_KEY" -F "file=@$APK")
+# Get the dedicated upload host first: the plain /files endpoint returns 413 for anything above ~32 MB,
+# and the big-files URL works for small files too, so one path covers every APK size.
+UPLOAD_URL=$(curl -fsS -m 60 -H "x-apikey: $VT_API_KEY" "$API/files/upload_url" | jq -r '.data // empty')
+[ -n "$UPLOAD_URL" ] || { echo "VirusTotal did not return an upload URL"; exit 1; }
+
+UP=$(curl -fsS -m 900 -X POST "$UPLOAD_URL" -H "x-apikey: $VT_API_KEY" -F "file=@$APK")
 ID=$(echo "$UP" | jq -r '.data.id // empty')
 [ -n "$ID" ] || { echo "VirusTotal upload returned no analysis id"; exit 1; }
 

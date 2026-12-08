@@ -27,6 +27,7 @@ public class MainActivity extends Activity {
         ZgLog.init(this); Bridge.confirmPendingUpdate(this);
         new Thread(() -> { try { CoreStore.dropCachedPlayCore(getApplicationContext()); } catch (Throwable ignored) { } }, "zg-cores-clean").start();
         if (!BuildConfig.PLAY) ZgFcm.sync(this);
+        ZgUpdateWorker.schedule(this);   // the 6-hourly check that needs no server: it cancels itself when the setting is off
         openUpdate = getIntent() != null && "update".equals(getIntent().getStringExtra("zg_open"));
         if (openUpdate) {
             // opened from the push: that version was just announced, so the open-time check must not repeat it

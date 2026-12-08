@@ -117,15 +117,23 @@ final class ZgUpdateNotify {
         } catch (Throwable t) { ZgLog.w("update", "tray check failed: " + t.getClass().getSimpleName()); }
     }
 
-    /** Draws the update notification. The push and the open-time check both go through here, so they look the same. */
-    static void showUpdate(Context c, String name, int code) { showUpdate(c, name, code, false); }
+    /** Draws the update notification. The push, the open-time check and the 6-hourly worker all go through here, so they look the same. */
+    static void showUpdate(Context c, String name, int code) { showUpdate(c, name, code, false, 0); }
+
+    /** Same notification with the APK size, when the caller knows it (the periodic check reads it from the manifest). */
+    static void showUpdate(Context c, String name, int code, long sizeBytes) { showUpdate(c, name, code, false, sizeBytes); }
+
+    /** "الحجم 33 ميجا" or "" when the size is unknown. Pure, so the wording is unit tested. */
+    static String sizeText(long bytes) { return bytes <= 0 ? "" : "الحجم " + Math.round(bytes / 1000000.0) + " ميجا"; }
 
     /**
      * force=true is the manual test push (data test=1): it skips the "already announced" check so a test always
      * draws the same banner the user will really see. A test never lowers the recorded version and never skips the
      * notification permission. The normal path is unchanged: a newer code always shows, the same code never nags twice.
      */
-    static void showUpdate(Context c, String name, int code, boolean force) {
+    static void showUpdate(Context c, String name, int code, boolean force) { showUpdate(c, name, code, force, 0); }
+
+    static void showUpdate(Context c, String name, int code, boolean force, long sizeBytes) {
         try {
             SharedPreferences sp = c.getSharedPreferences("zg_upd", Context.MODE_PRIVATE);
             int lastAnnounced = sp.getInt("notified", 0);
@@ -147,7 +155,8 @@ final class ZgUpdateNotify {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             String ltr = "\u2066" + name + "\u2069";   // LTR isolate: keeps 0.47.55-alpha readable inside Arabic
             String line1 = "النسخة " + ltr + " جاهزة. دوس تحديث.";
-            String big = line1 + (cur.isEmpty() ? "" : "\nعندك دلوقتي \u2066" + cur + "\u2069.");
+            String size = sizeText(sizeBytes);
+            String big = line1 + (cur.isEmpty() ? "" : "\nعندك دلوقتي \u2066" + cur + "\u2069.") + (size.isEmpty() ? "" : "\n" + size + ".");
             android.graphics.Bitmap logo = logoBitmap(c);
             Notification n = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_mono)
