@@ -474,7 +474,33 @@ public class Bridge {
     private static String shortHex(String h) { return h == null ? "" : (h.length() > 12 ? h.substring(0, 12) : h); }
     private final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean(false);
 
-    /** Checks at most every 45 seconds unless force. Silent on any failure (offline, 404, bad JSON). The result arrives as an "update" event. */
+    /** Last known manifest is kept this long, so a slow network never means a missed update. */
+    private static final long UPDATE_CACHE_MAX_AGE_MS = 7L * 24 * 3600 * 1000;
+
+    /** One manifest fetch with its own timeouts. Returns the JSON body, or null on any failure. */
+    private String fetchManifestOnce(int timeoutMs, String[] ctypeOut) {
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(UpdateCheck.MANIFEST_URL).openConnection();
+            c.setConnectTimeout(timeoutMs); c.setReadTimeout(timeoutMs);
+            c.setInstanceFollowRedirects(true); c.setUseCaches(false);
+            c.setRequestProperty("Cache-Control", "no-cache");
+            int http = c.getResponseCode();
+            ctypeOut[0] = String.valueOf(c.getContentType());
+            if (http != 200) return null;
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            try (java.io.InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[4096]; int n, tot = 0;
+                while ((n = in.read(buf)) > 0) { tot += n; if (tot > 200_000) return null; bo.write(buf, 0, n); }
+            }
+            String body = bo.toString("UTF-8");
+            // A 200 with an HTML error page or a rate limit notice is not a manifest.
+            return body.trim().startsWith("{") ? body : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Checks at most every 45 seconds unless force. Two short attempts, then the last known manifest. The result arrives as an "update" event. */
     @JavascriptInterface
     public void checkUpdate(final boolean force) {
         if (BuildConfig.PLAY) return;   // Play updates come from Play
@@ -482,30 +508,31 @@ public class Bridge {
         long last = p.getLong("updLast", 0);
         if (!force && System.currentTimeMillis() - last < 45L * 1000) return;   // m47: was 30 min, which made the 2-minute timer and the resume check do nothing
         pool.execute(() -> {
-            try {
-                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(UpdateCheck.MANIFEST_URL).openConnection();
-                c.setConnectTimeout(5000); c.setReadTimeout(5000); c.setInstanceFollowRedirects(true); c.setUseCaches(false); c.setRequestProperty("Cache-Control", "no-cache");
-                final long tChk = System.currentTimeMillis();
-                final int http = c.getResponseCode();
-                if (http != 200) { String sg = "http" + http; if (!sg.equals(lastChk)) { lastChk = sg; utx("UPDATE_METADATA_RECEIVED", "http=" + http + " host=" + c.getURL().getHost() + " success=false"); } emit("update", "{\"newer\":false,\"checked\":false}"); return; }
-                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-                try (java.io.InputStream in = c.getInputStream()) {
-                    byte[] buf = new byte[4096]; int n, tot = 0;
-                    while ((n = in.read(buf)) > 0) { tot += n; if (tot > 200_000) throw new java.io.IOException("too big"); bo.write(buf, 0, n); }
-                }
-                int code = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode;
-                // A 200 with an HTML error page or a rate limit notice is not a manifest: say so instead of reporting "not newer".
-                String bodyTxt = bo.toString("UTF-8");
-                String ctype = String.valueOf(c.getContentType());
-                String head = bodyTxt.trim();
-                if (head.length() > 100) head = head.substring(0, 100);
-                // GitHub serves the manifest as application/octet-stream, so the body itself decides: a JSON object or nothing.
-                if (!head.startsWith("{")) {
-                    String sg = "shape|" + ctype;
-                    if (!sg.equals(lastChk)) { lastChk = sg; utx("UPDATE_METADATA_REJECTED", "http=200 bytes=" + bo.size() + " ms=" + (System.currentTimeMillis() - tChk) + " ctype=" + ctype + " head=" + head.replaceAll("\s+", " ")); }
+            final long tChk = System.currentTimeMillis();
+            String bodyTxt = null; int attempt = 0; boolean fromCache = false;
+            String[] ct = new String[]{""};
+            for (attempt = 1; attempt <= 2 && bodyTxt == null; attempt++) {
+                bodyTxt = fetchManifestOnce(attempt == 1 ? 2500 : 4000, ct);   // 2.5 s, then one retry at 4 s
+            }
+            final long ms = System.currentTimeMillis() - tChk;
+            if (bodyTxt == null) {
+                String cachedBody = p.getString("updManifest", "");
+                long cachedAt = p.getLong("updManifestAt", 0);
+                long age = System.currentTimeMillis() - cachedAt;
+                if (!cachedBody.isEmpty() && cachedAt > 0 && age >= 0 && age < UPDATE_CACHE_MAX_AGE_MS) {
+                    bodyTxt = cachedBody; fromCache = true;
+                    utx("UPDATE_METADATA_CACHED", "age_ms=" + age + " attempts=" + (attempt - 1) + " ms=" + ms);
+                } else {
+                    ZgLog.w("update", "check failed: no manifest after " + (attempt - 1) + " attempts");
+                    utx("UPDATE_CHECK_FAILED", "attempts=" + (attempt - 1) + " ms=" + ms + " cache_age_ms=" + (cachedAt == 0 ? -1 : age));
                     emit("update", "{\"newer\":false,\"checked\":false}");
                     return;
                 }
+            } else {
+                p.edit().putString("updManifest", bodyTxt).putLong("updManifestAt", System.currentTimeMillis()).apply();
+            }
+            try {
+                int code = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode;
                 JSONObject r = UpdateCheck.parse(bodyTxt, code);
                 try {
                     // The same rows the on-demand install shows: a core downloading in the background reports real bytes.
@@ -523,7 +550,7 @@ public class Bridge {
                 String sg = code + "|" + r.optInt("code") + "|" + r.optBoolean("newer");
                 if (!sg.equals(lastChk)) {
                     lastChk = sg;
-                    utx("UPDATE_METADATA_RECEIVED", "http=200 bytes=" + bo.size() + " ms=" + (System.currentTimeMillis() - tChk) + " success=true");
+                    utx("UPDATE_METADATA_RECEIVED", "http=200 bytes=" + bodyTxt.length() + " ms=" + ms + " success=true source=" + (fromCache ? "cache" : "network") + " attempt=" + (fromCache ? 0 : (attempt - 1)) + (fromCache ? "" : " ctype=" + ct[0]));
                     utx("UPDATE_VERSION_COMPARE", "installed_code=" + code + " remote_code=" + r.optInt("code") + " remote_name=" + r.optString("name") + " newer=" + r.optBoolean("newer") + " sha_in_manifest=" + (updateSha.length() == 64) + " url_host=" + (updateUrl == null ? "" : Uri.parse(updateUrl).getHost()));
                 }
                 r.put("checked", true);
