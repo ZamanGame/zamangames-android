@@ -90,6 +90,12 @@ void Environment::updateVariable(const std::string& key, const std::string& valu
     }
 }
 
+// Zaman Games: what options the core itself offers, kept so the app can log them once at start.
+// The app can only tune knobs that exist; this says which ones do, on the core that is actually bundled.
+static std::mutex zgOptsMutex;
+static std::string zgCoreOptions;
+std::string zamanGetCoreOptions() { std::lock_guard<std::mutex> lock(zgOptsMutex); return zgCoreOptions; }
+
 bool Environment::environment_handle_set_variables(const struct retro_variable* received) {
     unsigned count = 0;
     while (received[count].key != nullptr) {
@@ -113,6 +119,13 @@ bool Environment::environment_handle_set_variables(const struct retro_variable* 
 
         variables[key] = currentVariable;
         LOGD("Assigning variable %s: %s", currentVariable.key.c_str(), currentVariable.value.c_str());
+        {
+            std::lock_guard<std::mutex> lock(zgOptsMutex);
+            if (zgCoreOptions.find(key + "=") == std::string::npos && zgCoreOptions.size() < 4000) {
+                if (!zgCoreOptions.empty()) zgCoreOptions += " | ";
+                zgCoreOptions += key + "=" + description;
+            }
+        }
 
         count++;
     }

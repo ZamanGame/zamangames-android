@@ -79,6 +79,7 @@ class PlayerActivity : ComponentActivity() {
     private var diagSent = false
     private val fpsSamples = ArrayList<Int>()
     /** Last pacing numbers the core reported (rolling window + per-10-second timeline), sent with the session report. */
+    private var coreOptsLogged = false
     private var lastTiming = ""
     private var lastTimeline = ""
     private val audioFill = ArrayList<Int>()
@@ -341,6 +342,8 @@ class PlayerActivity : ComponentActivity() {
         var lastF = 0L; var lastTm = android.os.SystemClock.elapsedRealtime(); var pausedLogged = false
         val tick = object : Runnable { override fun run() {
             if (isDestroyed) return
+            // Once per session: the options the bundled core declares, so we tune knobs that really exist.
+            if (!coreOptsLogged) try { val co = v.coreOptions(); if (co.isNotEmpty()) { coreOptsLogged = true; ZgLog.w("coreopts", "declared: " + co) } } catch (e: Throwable) { }
             if (sys == "ps2") { val ph = com.swordfish.libretrodroid.LibretroDroid.getPhaseStats(); if (ph.isNotEmpty()) ZgLog.w("phase", ph.trim()); val phb = com.swordfish.libretrodroid.LibretroDroid.getPhaseStatsB(); if (phb.isNotEmpty()) ZgLog.w("phase", phb.trim()) }
             var fillTxt = ""; if (n % 3 == 0) try { statsWorker.execute { try { ZgLog.w("device", MemInfoLine.get(this@PlayerActivity)); ZgLog.w("threads", ThreadProbe.threadLine()); ZgLog.w("threads", ThreadProbe.coreLine()) } catch (e: Throwable) { } } } catch (e: Throwable) { }
             try {

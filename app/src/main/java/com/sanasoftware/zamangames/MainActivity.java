@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
         ZgUpdateWorker.schedule(this);   // the 6-hourly check that needs no server: it cancels itself when the setting is off
         openUpdate = getIntent() != null && "update".equals(getIntent().getStringExtra("zg_open"));
         if (openUpdate) {
+            // Zaman Games: one line so the diagnostics feed can show that tapping the notification really opened the update screen.
+            try { ZgLog.w("update", "opened from notification code=" + getIntent().getStringExtra("code")); } catch (Exception ignored) { }
             // opened from the push: that version was just announced, so the open-time check must not repeat it
             try { ZgUpdateNotify.markAnnounced(this, Integer.parseInt(String.valueOf(getIntent().getStringExtra("code")).trim())); } catch (Exception ignored) { }
         }
@@ -99,6 +101,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         if (intent != null && "update".equals(intent.getStringExtra("zg_open"))) {
             openUpdate = true;
+            try { ZgLog.w("update", "opened from notification code=" + intent.getStringExtra("code")); } catch (Exception ignored) { }
             if (web != null) web.post(() -> { try { web.evaluateJavascript("window.zgOpenUpdate&&window.zgOpenUpdate()", null); } catch (Exception ignored) { } });
         }
         Uri u = intent == null ? null : intent.getData();

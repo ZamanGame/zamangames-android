@@ -117,6 +117,7 @@ public class LibretroDroid {
 
     public static native long getEmuFrames();
     public static native String getVideoStats();
+    public static native String getCoreOptions();
     public static native String getFrameTimeline();
     public static native String getPhaseStats();
     public static native String getPhaseStatsB();
