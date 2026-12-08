@@ -1025,32 +1025,12 @@ class PlayerActivity : ComponentActivity() {
                 t.text = "قياس الأداء شغال. العب دقيقتين، وبعدين افتح القائمة واضغط «ابعت القياس»."
                 t.setTextColor(0xFFFFFFFF.toInt()); t.textSize = 14f
                 t.setBackgroundColor(0xB3000000.toInt()); t.setPadding(24, 16, 24, 16)
-                t.isClickable = false; t.isFocusable = false; t.isLongClickable = false   // touches go through to the game
                 val lp = FrameLayout.LayoutParams(-2, -2)
                 lp.gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
                 lp.topMargin = 48
                 root.addView(t, lp); benchBanner = t
-                // Safety: the banner takes itself off after 5 minutes even if nothing else runs.
-                root.postDelayed({
-                    try { if (benchBanner === t) { root.removeView(t); benchBanner = null } } catch (e: Throwable) { }
-                    if (benchOn) { benchOn = false; ZgLog.w("bench", "auto-stopped after 300s, nothing was sent") }
-                }, 300000L)
             } catch (e: Throwable) { }
         }
-    }
-
-    /** The three numbers the summary shows, straight from the per-second samples. Never throws. */
-    private fun benchStats(): IntArray {
-        return try {
-            val a = fpsSamples.toIntArray()
-            if (a.isEmpty()) return intArrayOf(0, 0, 0)
-            val sorted = a.clone(); java.util.Arrays.sort(sorted)
-            var sum = 0L; for (v in a) sum += v
-            val avg = Math.round(sum / a.size.toFloat())
-            val p1 = sorted[Math.min(sorted.size - 1, Math.max(0, (sorted.size * 0.01).toInt()))]
-            var dropped = 0; for (v in a) if (v in 1..29) dropped++      // seconds that ran under 30 fps
-            intArrayOf(avg, p1, dropped)
-        } catch (e: Throwable) { intArrayOf(0, 0, 0) }
     }
 
     /** Ends the bench window and shows the Arabic summary with «ابعت» / «بعدين». Nothing is sent before the tap. */
@@ -1059,34 +1039,29 @@ class PlayerActivity : ComponentActivity() {
         benchOn = false
         try { benchBanner?.let { b -> runOnUiThread { root.removeView(b) } }; benchBanner = null } catch (e: Throwable) { }
         val secs = (android.os.SystemClock.elapsedRealtime() - benchStart) / 1000
-        val st = benchStats()
-        if (st[0] == 0 && st[1] == 0) {   // the core gave no numbers: say so and leave the game exactly as it is
-            toast("الكور مارجّعش أرقام في القياس ده. اللعبة شغالة عادي، جرّب تاني.")
-            ZgLog.w("bench", "no samples, nothing shown")
-            return
-        }
         val fps = fpsSamples.toIntArray()
         val report = try {
             Diag.sessionJson(this, gotFrame, fps, secs, if (audioFill.isEmpty()) -1 else audioFill.sum() / audioFill.size, lastTiming, lastTimeline, phaseBuckets.joinToString(";"))
         } catch (e: Throwable) { null }
-        val avg = st[0]; val p1 = st[1]; val dropped = st[2]
-        val neck = report?.optString("bottleneck", "unknown") ?: "unknown"
-        ZgLog.w("bench", "summary secs=" + secs + " avg=" + avg + " p1=" + p1 + " under30=" + dropped + " neck=" + neck + " report=" + (report != null))
+        val avg = report?.optInt("fps_avg", 0) ?: 0
+        val p1 = report?.optInt("fps_p1", 0) ?: 0
+        val dropped = report?.optInt("dropped_frames", 0) ?: 0
+        val neck = when (report?.optString("bottleneck", "unknown")) {
+            "gpu" -> "المعالج الرسومي (GPU)"; "cpu" -> "المعالج (CPU)"; "mixed" -> "الاتنين مع بعض"; else -> "مش واضح"
+        }
+        ZgLog.w("bench", "summary secs=" + secs + " avg=" + avg + " p1=" + p1 + " dropped=" + dropped + " neck=" + neck)
         runOnUiThread {
             try {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                val msg = "متوسط الإطارات: " + avg + "\n" +
+                val msg = "مدة القياس: " + secs + " ثانية\n" +
+                        "متوسط الإطارات: " + avg + " في الثانية\n" +
                         "أدنى 1%: " + p1 + "\n" +
-                        "ثواني تحت 30 إطار: " + dropped
+                        "فريمات ساقطة: " + dropped + "\n" +
+                        "الاختناق: " + neck
                 android.app.AlertDialog.Builder(this)
                     .setTitle("نتيجة قياس PS2")
                     .setMessage(msg)
-                    .setPositiveButton("ابعت") { _, _ ->
-                        try {
-                            val r = report ?: Diag.sessionJson(this, gotFrame, fps, secs, if (audioFill.isEmpty()) -1 else audioFill.sum() / audioFill.size, lastTiming, lastTimeline, phaseBuckets.joinToString(";"))
-                            if (r != null) { Diag.sendNow(this, r); toast("اتبعت، شكرًا.") } else toast("التشخيص مقفول من الإعدادات، فالقياس ماتبعتش.")
-                        } catch (e: Throwable) { toast("مقدرتش أبعت القياس، اللعبة زي ما هي.") }
-                    }
+                    .setPositiveButton("ابعت") { _, _ -> try { Diag.sendNow(this, report); toast("اتبعت، شكرًا.") } catch (e: Throwable) { } }
                     .setNegativeButton("بعدين") { _, _ -> }
                     .show()
             } catch (e: Throwable) { }
