@@ -11,6 +11,15 @@ public class CoreStoreTest {
   org.junit.Assert.assertFalse(CoreStore.preferPackaged("ppsspp", true));
  }
 
+    @org.junit.Test public void bundledCopySkipsTheDownloadOnlyWhenTheBytesMatch() {
+        org.junit.Assert.assertTrue(CoreStore.bundledMatches("aa", "aa"));
+        org.junit.Assert.assertTrue(CoreStore.bundledMatches("AABB", "aabb"));
+        org.junit.Assert.assertFalse(CoreStore.bundledMatches("aa", "bb"));
+        org.junit.Assert.assertFalse(CoreStore.bundledMatches(null, "aa"));
+        org.junit.Assert.assertFalse(CoreStore.bundledMatches("aa", null));
+        org.junit.Assert.assertFalse(CoreStore.bundledMatches("", ""));
+    }
+
     private static final String SHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private static String entry(String name, String url, String sha, long size, String abi) {
         return "{\"name\":\"" + name + "\",\"abi\":\"" + abi + "\",\"url\":\"" + url + "\",\"sha256\":\"" + sha + "\",\"size\":" + size + ",\"commit\":\"abcdef1\",\"source_url\":\"https://x\",\"license\":\"GPL\",\"systems\":[\"saturn\"]}";

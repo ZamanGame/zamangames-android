@@ -161,11 +161,59 @@ final class CoreStore {
 
     private static String freeMb(Context c) { try { android.os.StatFs f = new android.os.StatFs(c.getFilesDir().getAbsolutePath()); return String.valueOf(f.getAvailableBytes() / (1024 * 1024)); } catch (Throwable t) { return "?"; } }
 
+    /** The APK's own copy of a core (lib/<abi>/lib<name>_libretro_android.so), or null when this APK does not bundle it. */
+    private static File bundledFile(Context c, String name) {
+        try {
+            File f = new File(c.getApplicationInfo().nativeLibraryDir, "lib" + name + "_libretro_android.so");
+            return f.isFile() ? f : null;
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Pure rule: the APK already carries exactly the build the manifest offers, so there is nothing to download. */
+    static boolean bundledMatches(String bundledSha, String manifestSha) {
+        return bundledSha != null && manifestSha != null && !bundledSha.isEmpty() && !manifestSha.isEmpty() && bundledSha.equalsIgnoreCase(manifestSha);
+    }
+
+    /**
+     * sha256 of the APK's copy, hashed once per app version and cached in state under "bundled" so later syncs never re-hash it.
+     * A new APK (different versionCode) drops the cache, because its bundled bytes are new.
+     */
+    private static String bundledSha(Context c, JSONObject s, String name, File f) {
+        int code = 0;
+        try { code = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionCode; } catch (Throwable ignored) { }
+        JSONObject map = s.optJSONObject("bundled");
+        try {
+            if (map == null || s.optInt("bundled_v", -1) != code) { map = new JSONObject(); s.put("bundled", map); s.put("bundled_v", code); }
+        } catch (Throwable t) { return null; }
+        String got = map.optString(name, "");
+        if (!got.isEmpty()) return got;
+        try {
+            String sha = sha256(f);
+            map.put(name, sha);
+            save(c, s);
+            return sha;
+        } catch (Throwable t) { ZgLog.w("cores", "bundled hash failed " + name + ": " + t.getClass().getSimpleName()); return null; }
+    }
+
     private static String installOnce(Context c, Entry e, Progress pr) {
         File tmp = null;
         try {
             JSONObject s = state(c), cur = s.optJSONObject(e.name);
-            if (cur != null && e.sha256.equals(cur.optString("sha")) && new File(dir(c), cur.optString("file", "x")).isFile()) return "same";
+            if (cur != null && e.sha256.equals(cur.optString("sha"))) {
+                if (cur.optBoolean("bundled", false) && bundledFile(c, e.name) != null) return "same";
+                if (new File(dir(c), cur.optString("file", "x")).isFile()) return "same";
+            }
+            // A fresh install must not download a core the APK already carries: hash the bundled copy once and skip it.
+            File bundled = bundledFile(c, e.name);
+            if (bundled != null) {
+                String bs = bundledSha(c, s, e.name, bundled);
+                if (bundledMatches(bs, e.sha256)) {
+                    s.put(e.name, new JSONObject().put("sha", e.sha256).put("file", bundled.getName()).put("bundled", true).put("systems", new JSONArray(e.systems)));
+                    save(c, s);
+                    ZgLog.w("cores", "bundled copy already matches, no download: " + e.name + " " + e.sha256.substring(0, 12));
+                    return "same";
+                }
+            }
             File d = dir(c);
             if (!d.isDirectory()) { try { d.delete(); } catch (Exception ig) { } d.mkdirs(); ZgLog.w("cores", "install " + e.name + " cores dir was not a directory, recreated isdir=" + d.isDirectory() + " free_mb=" + freeMb(c)); }
             tmp = new File(d, e.name + ".part." + Long.toHexString(System.nanoTime()));
