@@ -82,6 +82,15 @@ class PlayerActivity : ComponentActivity() {
     private var coreOptsLogged = false
     private var lastTiming = ""
     private var lastTimeline = ""
+    /** Per-10-second sums of the core's phase counters, so a collapse can be read second by second in the report. */
+    private val phaseBuckets = ArrayList<String>()
+    private var pWin = 0
+    private var pGs = 0L
+    private var pEe = 0L
+    private var pTx = 0L
+    private var pDp = 0L
+    private var pPresent = 0L
+    private var pRuns = 0L
     private val audioFill = ArrayList<Int>()
     private var userPickedHigh = false
     private val startedMs = android.os.SystemClock.elapsedRealtime()
@@ -344,7 +353,7 @@ class PlayerActivity : ComponentActivity() {
             if (isDestroyed) return
             // Once per session: the options the bundled core declares, so we tune knobs that really exist.
             if (!coreOptsLogged) try { val co = v.coreOptions(); if (co.isNotEmpty()) { coreOptsLogged = true; ZgLog.w("coreopts", "declared: " + co) } } catch (e: Throwable) { }
-            if (sys == "ps2") { val ph = com.swordfish.libretrodroid.LibretroDroid.getPhaseStats(); if (ph.isNotEmpty()) ZgLog.w("phase", ph.trim()); val phb = com.swordfish.libretrodroid.LibretroDroid.getPhaseStatsB(); if (phb.isNotEmpty()) ZgLog.w("phase", phb.trim()) }
+            if (sys == "ps2") { val ph = com.swordfish.libretrodroid.LibretroDroid.getPhaseStats(); if (ph.isNotEmpty()) { ZgLog.w("phase", ph.trim()); pGs += phaseNum(ph, "gs_us"); pEe += phaseNum(ph, "ee_vu_us"); pTx += phaseNum(ph, "tx_n"); pDp += phaseNum(ph, "dp_n"); pPresent += phaseNum(ph, "present"); pRuns += phaseNum(ph, "runs"); pWin++ }; val phb = com.swordfish.libretrodroid.LibretroDroid.getPhaseStatsB(); if (phb.isNotEmpty()) ZgLog.w("phase", phb.trim()) }
             var fillTxt = ""; if (n % 3 == 0) try { statsWorker.execute { try { ZgLog.w("device", MemInfoLine.get(this@PlayerActivity)); ZgLog.w("threads", ThreadProbe.threadLine()); ZgLog.w("threads", ThreadProbe.coreLine()) } catch (e: Throwable) { } } } catch (e: Throwable) { }
             try {
                 val st = v.audioStats(); ZgLog.w("audio", "t=" + (++n * 5) + "s " + st)
@@ -359,6 +368,8 @@ class PlayerActivity : ComponentActivity() {
             try { val nowT = android.os.SystemClock.elapsedRealtime(); val f = v.emuFrames(); if (nowT > lastTm) { val efps = Math.round((f - lastF) * 10000f / (nowT - lastTm)) / 10f; if (n >= 2) fpsSamples.add(Math.round(efps)); val live = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED); if (live) { pausedLogged = false; val vs = v.videoStats(); lastTiming = vs; ZgLog.w("speed", "sys=$sys t=" + (n * 5) + "s emu_fps=" + efps + " menu=" + (menu != null) + fillTxt + " " + vs) } else if (!pausedLogged) { pausedLogged = true; ZgLog.w("speed", "paused sys=$sys t=" + (n * 5) + "s the app is in the background, counters are not advancing, so no fps is reported here") } }; lastF = f; lastTm = nowT } catch (e: Throwable) { }
             // Frame pacing per 10 seconds, once a minute: warm-up and steady state stay readable apart in the log.
             if (n > 0 && n % 12 == 0) try { val tl = v.frameTimeline(); if (tl.isNotEmpty()) { lastTimeline = tl; ZgLog.w("frametime", "t=" + (n * 5) + "s " + tl) } } catch (e: Throwable) { }
+            // One bucket every 10 seconds: the core's own counters, so a collapse shows up with the second it started.
+            if (pWin > 0 && n % 2 == 0) { phaseBuckets.add("b" + (n / 2) + " win=" + pWin + " gs_us=" + pGs + " ee_us=" + pEe + " tx=" + pTx + " dp=" + pDp + " present=" + pPresent + " runs=" + pRuns); if (phaseBuckets.size > 200) phaseBuckets.removeAt(0); pWin = 0; pGs = 0L; pEe = 0L; pTx = 0L; pDp = 0L; pPresent = 0L; pRuns = 0L }
             if (n < 120) h.postDelayed(this, 5000)     // first 2 minutes only: enough to see underruns, small log
         } }
         h.postDelayed(tick, 3000)
@@ -529,6 +540,9 @@ class PlayerActivity : ComponentActivity() {
     private var editPanel: View? = null
     private var lastHx = 0f; private var lastHy = 0f
     private var trigL = false; private var trigR = false
+    /** One counter out of a core phase line, 0 when the core did not report it. */
+    private fun phaseNum(line: String, key: String): Long = Regex("(?:^|\\s)" + key + "=(\\d+)").find(line)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+
     private val analogSys get() = sys == "n64" || sys == "dc" || sys == "ps2" || sys == "psp"
 
     private fun isPadDevice(d: android.view.InputDevice?): Boolean {
@@ -1024,7 +1038,7 @@ class PlayerActivity : ComponentActivity() {
         try { val ms = android.os.SystemClock.elapsedRealtime() - tPause; if (ms > 250) ZgLog.w("player", "onPause took " + ms + "ms finishing=" + isFinishing + " (this is the wait on the GL thread)") } catch (e: Throwable) { }
     }
     override fun onDestroy() { PlayFix.markDestroying(this); closeMenu(); try { if (isFinishing && !diagSent) { diagSent = true; try { retro?.frameTimeline()?.let { if (it.isNotEmpty()) lastTimeline = it } } catch (e: Throwable) { }
-                Diag.session(this, gotFrame, fpsSamples.toIntArray(), (android.os.SystemClock.elapsedRealtime() - startedMs) / 1000, if (audioFill.isEmpty()) -1 else audioFill.sum() / audioFill.size, lastTiming, lastTimeline) } } catch (e: Throwable) { }; try { ZgLog.w("player", "onDestroy finishing=" + isFinishing + " gotFrame=" + gotFrame) } catch (e: Throwable) { }; GamePadView.gameMode = null; if (gotFrame) PlayerPrefs.get(this@PlayerActivity).edit().putBoolean("gfxrun_$gameKey", false).apply(); if (isFinishing) { File(cacheDir, "game").deleteRecursively(); try { stateFile("bg").delete(); File(stateFile("bg").path + ".pending").delete() } catch (e: Exception) { } }; cancelBgState(); statsWorker.shutdown(); super.onDestroy()
+                Diag.session(this, gotFrame, fpsSamples.toIntArray(), (android.os.SystemClock.elapsedRealtime() - startedMs) / 1000, if (audioFill.isEmpty()) -1 else audioFill.sum() / audioFill.size, lastTiming, lastTimeline, phaseBuckets.joinToString(";")) } } catch (e: Throwable) { }; try { ZgLog.w("player", "onDestroy finishing=" + isFinishing + " gotFrame=" + gotFrame) } catch (e: Throwable) { }; GamePadView.gameMode = null; if (gotFrame) PlayerPrefs.get(this@PlayerActivity).edit().putBoolean("gfxrun_$gameKey", false).apply(); if (isFinishing) { File(cacheDir, "game").deleteRecursively(); try { stateFile("bg").delete(); File(stateFile("bg").path + ".pending").delete() } catch (e: Exception) { } }; cancelBgState(); statsWorker.shutdown(); super.onDestroy()
 
     }
 }

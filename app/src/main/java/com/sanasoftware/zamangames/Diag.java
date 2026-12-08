@@ -114,7 +114,7 @@ final class Diag {
      * slow session can be read without the log: the rolling window, and the warm-up (first 60 s) against the steady
      * state. The log tail is only attached when the session looked broken; the metric lines always are.
      */
-    static void session(Context c, boolean gotFrame, int[] fps, long seconds, int audioFill, String timingStats, String timeline) {
+    static void session(Context c, boolean gotFrame, int[] fps, long seconds, int audioFill, String timingStats, String timeline, String phaseTimeline) {
         try {
             if (!enabled(c)) return;
             int n = fps == null ? 0 : fps.length;
@@ -136,6 +136,7 @@ final class Diag {
                         .put("jank_buckets", fs.jankBuckets).put("buckets", fs.buckets);
                 if (!fs.timeline.isEmpty()) o.put("frame_timeline", fs.timeline);
             }
+            if (phaseTimeline != null && !phaseTimeline.isEmpty()) o.put("phase_timeline", phaseTimeline.length() > 20000 ? phaseTimeline.substring(phaseTimeline.length() - 20000) : phaseTimeline);
             { String all = ZgLog.readAll(c); String fp = frameFingerprints(all);
               StringBuilder t = new StringBuilder();
               if (broken || !fp.isEmpty()) { if (!fp.isEmpty()) t.append(fp).append('\n'); String tail = all.length() > 16_000 ? all.substring(all.length() - 16_000) : all; t.append(scrub(tail)); }
