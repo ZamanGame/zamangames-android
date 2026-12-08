@@ -252,14 +252,28 @@
     renderContinue(res.games);
     drawDevices(home, present, allGames);
     ['home', 'lib'].forEach(function (k) { var nb = $('nav_' + k); if (nb) nb.className = 'navBtn' + ((k === 'lib') === !!state.listAll ? ' on' : ''); });
-    coverNodes = {}; nameNodes = {};
+    coverNodes = {}; nameNodes = {}; var recentMap = recentByPath();
     res.games.filter(function (g) { return !home && (state.filter === 'all' || g.system === state.filter); }).sort(function (x, y) { var fx = favList().indexOf(x.path) >= 0 ? 0 : 1, fy = favList().indexOf(y.path) >= 0 ? 0 : 1; if (fx !== fy) return fx - fy; return String(titleOf(x.path) || x.name).localeCompare(String(titleOf(y.path) || y.name)); }).forEach(function (g) {
       var isFav = favList().indexOf(g.path) >= 0, s = L.systemById(g.system), st = L.statusFor(g.system, state.tier);
+      var nm = titleOf(g.path) || g.name;
       var card = el('button', 'game'); card.disabled = st === 'unsupported';
-      var tile = el('div', 'tile', s.tile); tile.style.background = s.color;
-      coverNodes[g.path] = tile; applyCover(tile, g.path);
-      var tx = el('div', 'gtext'); var gn = el('div', 'gname', titleOf(g.path) || g.name); nameNodes[g.path] = [gn, g.name]; gn.title = (titleOf(g.path) || g.name); if (gn.setAttribute) gn.setAttribute('aria-label', gn.title); tx.appendChild(gn); tx.appendChild(el('div', 'gsub ' + st, s.ar + (SUB_AR[st] ? ' - ' + SUB_AR[st] : '')));
-      card.appendChild(tile); card.appendChild(tx); card.appendChild(el('div', 'play', '\u25B6'));
+      var art = el('div', 'gart'); art.style.background = coverGrad(nm);
+      art.appendChild(el('span', 'mono', monoOf(nm)));
+      art.appendChild(el('span', 'pbadge', s.tile));
+      coverNodes[g.path] = art; applyCover(art, g.path);
+      var info = el('div', 'gbody'), tx = el('div', 'gtxt');
+      var gn = el('div', 'gname', nm); nameNodes[g.path] = [gn, g.name]; gn.title = nm; if (gn.setAttribute) gn.setAttribute('aria-label', nm);
+      var meta = el('div', 'gmeta ' + st), bits = [];
+      var lastTs = recentMap[g.path];
+      if (lastTs) bits.push(el('span', 'glast', '\u0622\u062E\u0631 \u0644\u0639\u0628: ' + whenAr(lastTs)));
+      bits.push(el('span', null, s.ar));
+      if (g.year) bits.push(el('span', null, String(g.year)));
+      var szTxt = fmtSize(g.size); if (szTxt) bits.push(el('span', null, szTxt));
+      var dc = discOf(String(g.path || '').split('/').pop()); if (dc) bits.push(el('span', 'disc', '\u0642\u0631\u0635 ' + dc));
+      for (var bi = 0; bi < bits.length; bi++) { if (bi) meta.appendChild(el('span', 'gsep', '\u00B7')); meta.appendChild(bits[bi]); }
+      tx.appendChild(gn); tx.appendChild(meta); info.appendChild(tx);
+      info.appendChild(el('div', 'play', '\u25B6'));
+      card.appendChild(art); card.appendChild(info);
       card.onclick = function () { if (!card.disabled) preLaunch(g); };
       var row = el('div', 'gameRow'); row.appendChild(card);
       var more = el('button', 'delBtn moreBtn', '\u22EE'); more.type = 'button'; if (more.setAttribute) more.setAttribute('aria-label', 'خيارات ' + (titleOf(g.path) || g.name));
@@ -345,6 +359,42 @@
   var coverNodes = {}, nameNodes = {};
   function titleOf(path) { var t = ''; try { t = A.getTitle(path) || ''; } catch (e) { } return t; }
   function coverOf(path) { var c = ''; try { c = A.getCover(path) || ''; } catch (e) { } return c; }
+  // m46: كارت اللعبة الكبير — غلاف + اسم + سطر بيانات + زرار تشغيل، والأزرار جوه الكارت
+  function coverGrad(name) {
+    var h = 0, s = String(name || '');
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+    return 'linear-gradient(155deg,hsl(' + h + ',46%,30%) 0%,hsl(' + h + ',52%,16%) 62%,hsl(' + h + ',48%,11%) 100%)';
+  }
+  function monoOf(t) {
+    var words = String(t || '').split(/\s+/).filter(function (w) { return /[A-Za-z]/.test(w); });
+    var first = words[0] || '';
+    if (first.length >= 2 && first.length <= 4 && first === first.toUpperCase()) return first;
+    var m = '';
+    for (var i = 0; i < words.length && m.length < 3; i++) m += words[i].charAt(0);
+    if (m.length >= 2) return m.toUpperCase();
+    return (first.replace(/[^A-Za-z0-9]/g, '').slice(0, 3) || String(t || '?').slice(0, 3)).toUpperCase();
+  }
+  function fmtSize(b) {
+    b = Number(b) || 0; if (b <= 0) return '';
+    if (b >= 1073741824) return (Math.round(b / 1073741824 * 10) / 10) + ' \u062C\u064A\u062C\u0627';
+    if (b >= 1048576) return Math.round(b / 1048576) + ' \u0645\u064A\u062C\u0627';
+    return Math.max(1, Math.round(b / 1024)) + ' \u0643\u064A\u0644\u0648';
+  }
+  function discOf(n) { var m = String(n || '').match(/(?:disc|disk|cd)[ _.-]*([0-9]+)/i); return m ? Number(m[1]) : 0; }
+  function recentByPath() {
+    var map = {};
+    try { (JSON.parse(A.getRecent() || '[]') || []).forEach(function (r) { if (r && r.path) map[r.path] = r.ts || 0; }); } catch (e) { }
+    return map;
+  }
+  function whenAr(ts) {
+    if (!ts) return '';
+    var d = Math.floor((Date.now() - ts) / 86400000);
+    if (d <= 0) return '\u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0629';
+    if (d === 1) return '\u0627\u0645\u0628\u0627\u0631\u062D';
+    if (d < 7) return '\u0645\u0646 ' + d + ' \u0623\u064A\u0627\u0645';
+    if (d < 30) return '\u0645\u0646 ' + Math.floor(d / 7) + ' \u0623\u0633\u0627\u0628\u064A\u0639';
+    return '\u0645\u0646 ' + Math.floor(d / 30) + ' \u0634\u0647\u0648\u0631';
+  }
   // Covers come back from Java as base64 on the UI thread. Apply a few per frame so a long list never freezes.
   var coverQ = [], coverBusy = false;
   function nextFrame(f) { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(f); else setTimeout(f, 16); }
@@ -354,6 +404,13 @@
       var it = coverQ.shift(); n++;
       if (it.tile.isConnected === false) continue;
       var c = coverOf(it.path); if (!c) continue;
+      if (it.tile.className && it.tile.className.indexOf('gart') >= 0) {
+        if (it.tile.querySelector('img.cover')) continue;
+        it.tile.className = it.tile.className + ' hasCover';
+        var im0 = document.createElement('img'); im0.src = c; im0.alt = ''; im0.decoding = 'async'; im0.className = 'cover';
+        it.tile.insertBefore(im0, it.tile.firstChild);
+        continue;
+      }
       it.tile.textContent = ''; it.tile.style.background = 'none'; it.tile.className = 'tile hasCover';
       var im = document.createElement('img'); im.src = c; im.alt = ''; im.decoding = 'async'; it.tile.appendChild(im);
     }

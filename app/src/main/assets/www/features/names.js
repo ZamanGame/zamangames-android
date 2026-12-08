@@ -26,7 +26,7 @@ ps2:[2005,2007,2001,2004,2005,2001,2004,2000,2001,2002,2004,2001,2004,2005,2001,
   var EXTRA = { 'metalslugx': 1999, 'metalslug': 1996, 'metalslug2': 1998, 'metalslug3': 2000, 'kingoffighters98': 1998, 'kingoffighters97': 1997, 'samuraishodown': 1993, 'fifastreet2': 2006, 'fifastreet': 2005, 'fifa99': 1998, 'fifa2000': 1999, 'fifa2001': 2000, 'fifa2002': 2001, 'fifa2003': 2002, 'fifa2004': 2003, 'fifa2005': 2004, 'crashteamracing': 1999, 'crashbash': 2000, 'tekken3': 1998, 'bomberman': 1983, 'pacman': 1980, 'streetfighter2': 1991, 'sonic3': 1994 };
   var ALIAS = { ctr: 'crash team racing', ff7: 'final fantasy 7', ff8: 'final fantasy 8', ff9: 'final fantasy 9', re2: 'resident evil 2', re3: 'resident evil 3', gt2: 'gran turismo 2', mk3: 'mortal kombat 3', sf2: 'street fighter 2', smb: 'super mario bros', smb3: 'super mario bros 3', sotn: 'castlevania symphony of the night' };
   function digitsOf(s) { return (String(s).match(/[0-9]+/g) || []).join(','); }
-  var ACR = { fifa: 'FIFA', nba: 'NBA', nfl: 'NFL', nhl: 'NHL', gta: 'GTA', wwe: 'WWE', wwf: 'WWF', dbz: 'DBZ', ufc: 'UFC', mlb: 'MLB', pga: 'PGA', iss: 'ISS', pes: 'PES', ii: 'II', iii: 'III', iv: 'IV', vi: 'VI', vii: 'VII', viii: 'VIII', ix: 'IX', xi: 'XI', xii: 'XII', xiii: 'XIII', gba: 'GBA', ds: 'DS', ps: 'PS', rpg: 'RPG', tmnt: 'TMNT', gt: 'GT', ea: 'EA', hd: 'HD', '3d': '3D', '2d': '2D', dx: 'DX', ex: 'EX', cd: 'CD', fc: 'FC', tv: 'TV', usa: 'USA', uk: 'UK', ai: 'AI', mx: 'MX', atv: 'ATV', bmx: 'BMX', nascar: 'NASCAR', sd: 'SD', gp: 'GP', f1: 'F1', x: 'X' };
+  var ACR = { nfs: 'NFS', ssx: 'SSX', '3do': '3DO', fifa: 'FIFA', nba: 'NBA', nfl: 'NFL', nhl: 'NHL', gta: 'GTA', wwe: 'WWE', wwf: 'WWF', dbz: 'DBZ', ufc: 'UFC', mlb: 'MLB', pga: 'PGA', iss: 'ISS', pes: 'PES', ii: 'II', iii: 'III', iv: 'IV', vi: 'VI', vii: 'VII', viii: 'VIII', ix: 'IX', xi: 'XI', xii: 'XII', xiii: 'XIII', gba: 'GBA', ds: 'DS', ps: 'PS', rpg: 'RPG', tmnt: 'TMNT', gt: 'GT', ea: 'EA', hd: 'HD', '3d': '3D', '2d': '2D', dx: 'DX', ex: 'EX', cd: 'CD', fc: 'FC', tv: 'TV', usa: 'USA', uk: 'UK', ai: 'AI', mx: 'MX', atv: 'ATV', bmx: 'BMX', nascar: 'NASCAR', sd: 'SD', gp: 'GP', f1: 'F1', x: 'X' };
   var SMALL = { of: 1, the: 1, and: 1, in: 1, a: 1, to: 1, vs: 1, on: 1, for: 1, at: 1, de: 1 };
   function pretty(words) {
     return words.map(function (w, i) {
@@ -34,6 +34,7 @@ ps2:[2005,2007,2001,2004,2005,2001,2004,2000,2001,2002,2004,2001,2004,2005,2001,
       var lw = w.toLowerCase();
       if (ACR[lw] && !(lw === 'x' && words.length > 1 && i === 0)) return ACR[lw];
       if (i > 0 && SMALL[lw]) return lw;
+      if (!/[aeiouy]/i.test(w) && w.length <= 4) return w.toUpperCase();
       return w.charAt(0).toUpperCase() + w.slice(1);
     }).join(' ');
   }
@@ -61,7 +62,7 @@ ps2:[2005,2007,2001,2004,2005,2001,2004,2000,2001,2002,2004,2001,2004,2005,2001,
         ws.forEach(function (w) { if (w.length > 1 || /^[0-9]$/.test(w)) cnt[w] = (cnt[w] || 0) + 1; });
       });
     });
-    Object.keys(cnt).forEach(function (w) { if (cnt[w] >= 2) WORDS[w] = cnt[w]; });
+    Object.keys(cnt).forEach(function (w) { if (cnt[w] >= 1) WORDS[w] = cnt[w]; });
   }
   function ed(a, b, max) {
     if (Math.abs(a.length - b.length) > max) return max + 1;
@@ -125,9 +126,22 @@ ps2:[2005,2007,2001,2004,2005,2001,2004,2000,2001,2002,2004,2001,2004,2005,2001,
     var out;
     if (r) out = { title: r.title, year: r.year || 0, known: true };
     else {
-      var words = cl.split(' ');
-      if (words.length === 1 && /^[a-z0-9]+$/.test(words[0]) && words[0].length >= 8) { var sg = segment(words[0]); if (sg && sg.length >= 2 && sg.length <= 6) words = sg; }
-      else if (words.length === 1 && /^[A-Za-z0-9]+$/.test(words[0]) && words[0] === words[0].toLowerCase()) words = [words[0]];
+      // m46: اللعبة مش في الداتابيز: نفصل أي كلمة ملزوقة لكلمات معروفة بدل ما نعرضها زي اسم الملف
+      var words = [];
+      cl.split(' ').forEach(function (w) {
+        var lw = w.toLowerCase();
+        if (/^[0-9]+$/.test(w) || WORDS[lw] || ACR[lw] || ROM[lw] || w.length < 4) { words.push(w); return; }
+        var sg = segment(lw);
+        if (sg && sg.length >= 2 && sg.length <= 8) { for (var k = 0; k < sg.length; k++) words.push(sg[k]); return; }
+        var pf = /^(the|a|my|super|mega|ultra|grand|micro|mini|neo|pro)([a-z]{4,})$/.exec(lw);
+        if (pf) {
+          words.push(pf[1]);
+          var sg2 = segment(pf[2]);
+          if (sg2 && sg2.length >= 2) { for (var k2 = 0; k2 < sg2.length; k2++) words.push(sg2[k2]); } else words.push(pf[2]);
+          return;
+        }
+        words.push(w);
+      });
       out = { title: pretty(words) || String(raw), year: 0, known: false };
     }
     if (!out.year) {
@@ -135,6 +149,7 @@ ps2:[2005,2007,2001,2004,2005,2001,2004,2000,2001,2002,2004,2001,2004,2005,2001,
       if (!y && root.ZG_gamedata && root.ZG_gamedata.lookup) { var gi = root.ZG_gamedata.lookup(out.title) || root.ZG_gamedata.lookup(cl); if (gi && gi.year) y = gi.year; }
       out.year = y;
     }
+    if (!out.year) { var ym = String(raw).match(/(19[7-9][0-9]|20[0-2][0-9])/); if (ym) out.year = Number(ym[1]); }
     cache[ck] = out; return out;
   }
   var api = { resolve: resolve, clean: clean, norm: norm, YEARS: YEARS };

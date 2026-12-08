@@ -75,7 +75,7 @@
       else if (unique.length === 1 && ext !== 'bin' && ext !== 'iso' && ext !== 'chd' && ext !== 'pbp') sys = unique[0];
       if (sys && sys.id === 'psx' && ext === 'bin') sys = null;     // track file of a .cue
       if (!sys) { ignored++; if (/^(iso|chd|pbp|cso|zso)$/.test(ext) && ask.length < 5) ask.push({ name: f.name, path: f.path }); return; }
-      games.push({ name: cleanTitle(baseOf(f.name)), system: sys.id, path: f.path });
+      games.push({ name: cleanTitle(baseOf(f.name)), system: sys.id, path: f.path, size: f.size || 0 });
     });
     games.sort(function (a, b) { return a.name.localeCompare(b.name); });
     return { games: games, ignored: ignored, unknown: ask };

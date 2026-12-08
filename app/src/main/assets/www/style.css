@@ -207,3 +207,28 @@ nav,.nav,#nav{background:rgba(10,16,32,.94)!important;border-top:1px solid var(-
 .lic{margin:12px 0 0;text-align:start}
 .lic summary{cursor:pointer;font-weight:700;font-size:13.5px;color:var(--acc2);padding:6px 0}
 .licTx{max-height:220px;overflow:auto;font-size:10.5px;line-height:1.5;white-space:pre-wrap;text-align:left;background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:12px;padding:10px;color:#b6c8de}
+
+/* m46: كارت اللعبة الكبير (تصميم A): غلاف فوق، اسم محجوز سطرين، سطر بيانات، وزرار تشغيل — والأزرار جوه الكارت */
+.gameRow{position:relative;min-width:0}
+.games{grid-template-columns:minmax(0,1fr)}
+.gameRow,.gameRow .game,.gameRow .gbody,.gameRow .gtxt,.gameRow .gmeta{min-width:0}
+.gameRow .gmeta{overflow:hidden;text-overflow:ellipsis}
+
+.gameRow .game{position:relative;display:block;width:100%;height:239px;padding:0;border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden;text-align:start}
+.gameRow .game > .ginfo{position:absolute;top:113px;right:8px;width:32px;min-width:32px;height:32px;flex:none;border-radius:50%;background:rgba(2,24,63,.72);border:1px solid rgba(143,193,234,.35);color:var(--acc2);font-size:15px;font-weight:800;line-height:30px;text-align:center;z-index:3}
+.gameRow .gart{position:relative;height:153px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.gameRow .gart .mono{font-size:52px;font-weight:900;letter-spacing:1px;color:#eaf2fb;direction:ltr;text-shadow:0 2px 14px rgba(0,0,0,.35)}
+.gameRow .gart .pbadge{position:absolute;top:8px;left:8px;z-index:2;background:rgba(2,24,63,.72);border:1px solid rgba(143,193,234,.45);color:#e8edf4;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:800;line-height:18px;direction:ltr}
+.gameRow .gart.hasCover .mono{display:none}
+.gameRow .gart img.cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+.gameRow .gbody{display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:86px}
+.gameRow .gtxt{flex:1;min-width:0}
+.gameRow .gname{font-size:18px;font-weight:700;line-height:22px;height:44px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;unicode-bidi:plaintext;text-align:start}
+.gameRow .gmeta{font-size:12px;color:var(--mut);margin-top:4px;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}
+.gameRow .gmeta.slow{color:var(--warn)}.gameRow .gmeta.unsupported{color:var(--bad)}
+.gameRow .gmeta .gsep{opacity:.45}
+.gameRow .gmeta .disc{background:rgba(143,193,234,.14);border:1px solid rgba(143,193,234,.35);color:var(--acc2);border-radius:6px;padding:0 6px;font-size:11px;font-weight:700;line-height:18px}
+.gameRow .play{flex:0 0 38px;height:38px;border-radius:50%;background:var(--acc);color:#fff;line-height:38px;text-align:center;font-size:16px}
+.gameRow .rowActs{position:absolute;top:8px;right:8px;display:flex;flex-direction:row;gap:6px;z-index:3}
+.gameRow .rowActs .delBtn{width:30px;height:30px;min-height:0;flex:none;border-radius:50%;border:1px solid rgba(143,193,234,.35);background:rgba(2,24,63,.72);color:#dce9f8;font-size:14px;line-height:28px;padding:0}
+.gameRow .rowActs .favBtn.on{color:var(--warn)}
