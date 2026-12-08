@@ -503,7 +503,7 @@
       $('updText').innerHTML = 'تحديث <b>\u2066' + nm + '\u2069</b> ' + (updMeta.size > 0 ? '· ' + mbTxt(updMeta.size) : 'جاهز للتنزيل');
       $('updProg').hidden = true; $('updInfo').textContent = ''; ringSet('wait');
       $('updCardGo').textContent = 'نزّل التحديث'; $('updCardGo').disabled = false;
-      addNote('في تحديث جديد: الإصدار ' + (r.name || ''), 'info');
+      addNote('في تحديث جديد: الإصدار ' + '\u2068' + (r.name || '') + '\u2069', 'info');
       $('updBar').hidden = false; toastHideLater(9000);
     }
     // no "latest version" banner (removed m46)
@@ -729,7 +729,7 @@
   // opened from the update notification: go straight to the update box
   try { if (A.consumeOpenUpdate && A.consumeOpenUpdate()) { manualUpd = true; A.checkUpdate(true); } } catch (e) { }
   $('restoreHidden').onclick = function () { $('sheet').hidden = true; openHidden(); };
-  $('aboutBtn').onclick = function () { $('sheet').hidden = true; $('about').hidden = false; try { $('verLine').textContent = 'الإصدار ' + A.getVersion(); } catch (e) { } };
+  $('aboutBtn').onclick = function () { $('sheet').hidden = true; $('about').hidden = false; try { $('verLine').textContent = 'الإصدار ' + '\u2068' + A.getVersion() + '\u2069'; } catch (e) { } };
   $('aboutClose').onclick = function () { $('about').hidden = true; };
   if (isPlayBuild() && $('checkUpd')) $('checkUpd').hidden = true;
   $('checkUpd').onclick = function () { manualUpd = true; $('sheet').hidden = true; try { A.checkUpdate(true); } catch (e) { } };
@@ -746,7 +746,7 @@
   $('nav_set').onclick = function () { navTo('set', function () { closeOverlays(); $('sheet').hidden = false; }); };
   $('updLater').onclick = function () { if (!updBusy) $('updBar').hidden = true; };
   try { A.checkUpdate(true); } catch (e) { }
-  if ($('verSet')) $('verSet').textContent = 'نسختك الحالية: ' + curVer();
+  if ($('verSet')) $('verSet').textContent = 'نسختك الحالية: ' + '\u2068' + curVer() + '\u2069';
   window.zgResume = function () { if (!updBusy) { try { A.checkUpdate(false); } catch (e) { } } };
   window.zgOpenUpdate = function () { manualUpd = true; try { A.checkUpdate(true); } catch (e) { } };
   ['nav_set', 'nav_dl', 'nav_home'].forEach(function (id) { var b = $(id); if (b && b.addEventListener) b.addEventListener('click', function () { if (!updBusy) { try { A.checkUpdate(false); } catch (e) { } } }); });
