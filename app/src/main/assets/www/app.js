@@ -473,12 +473,15 @@
   var updToastTimer = 0, updCardOpen = false, updMeta = { name: '', size: 0, notes: '' };
   function toastHideLater(ms) { clearTimeout(updToastTimer); updToastTimer = setTimeout(function () { if (!updBusy && !updCardOpen) $('updBar').hidden = true; }, ms || 9000); }
   function mbTxt(b) { var v = Math.round(b / 104857.6) / 10; return String(v).replace(/\.0$/, '') + ' ميجا'; }
+  var MARK_OK = '<svg class="rg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13l5 5L20 6"/></svg>';
+  var MARK_X = '<svg class="rg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  var MARK_DL = '<svg class="rg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>';
   function ringSet(mode, pct) {
     var r = $('updRing'); if (!r) return;
     var p = Math.max(0, Math.min(100, pct || 0)), deg = (mode === 'done' || mode === 'err') ? 360 : p * 3.6;
     var col = mode === 'err' ? '#ef4444' : (mode === 'done' ? '#34d399' : '#0465a6');
     r.style.background = 'conic-gradient(' + col + ' 0 ' + deg + 'deg, #0c2a55 ' + deg + 'deg 360deg)';
-    $('updRingBig').textContent = mode === 'done' ? '\u2713' : (mode === 'err' ? '\u2715' : (mode === 'wait' ? '\u2193' : Math.round(p) + '%'));
+    $('updRingBig').innerHTML = mode === 'done' ? MARK_OK : (mode === 'err' ? MARK_X : (mode === 'wait' ? MARK_DL : Math.round(p) + '%'));
     $('updRingSm').textContent = mode === 'done' ? 'اتحمّل واتأكدنا منه' : (mode === 'err' ? 'التحميل وقف' : (mode === 'wait' ? 'جاهز للتنزيل' : 'بيتحمّل'));
   }
   function openUpdCard() {

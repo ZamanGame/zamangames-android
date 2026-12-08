@@ -49,7 +49,7 @@
       var host = $(p[0]); host.textContent = '';
       for (var i = 1; i <= 4; i++) (function (n) {
         var b = document.createElement('button'), has = slots.indexOf(n) >= 0;
-        b.textContent = has ? n + ' \u2713' : String(n); b.disabled = !p[1] && !has;
+        b.textContent = String(n); if (has) b.insertAdjacentHTML('beforeend', ' <svg class="ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13l5 5L20 6"/></svg>'); b.disabled = !p[1] && !has;
         b.onclick = function () { requestSlot(n, p[1]); };
         host.appendChild(b);
       })(i);

@@ -1,7 +1,8 @@
+@font-face{font-family:Alexandria;src:url('fonts/alexandria.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
 :root{--bg:#02183f;--bg2:#071f45;--card:#0c2a55;--line:#1d4478;--text:#e8edf4;--mut:#9db6d3;--acc:#0465a6;--acc2:#8fc1ea;--ok:#34d399;--warn:#fbbf24;--bad:#f87171}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font:17px/1.5 system-ui,sans-serif}
-body{background:radial-gradient(120% 60% at 50% 0%,#0c2a55 0%,var(--bg) 60%) fixed;min-height:100vh}
+body{background:radial-gradient(120% 60% at 50% 0%,#0c2a55 0%,var(--bg) 60%) fixed;min-height:100vh;font-family:Alexandria,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
 header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 6px}
 .brand{display:flex;align-items:center;gap:12px}
 h1{margin:0;font-size:24px;font-weight:800;letter-spacing:.2px}
@@ -198,3 +199,11 @@ nav,.nav,#nav{background:rgba(10,16,32,.94)!important;border-top:1px solid var(-
 .favBtn{color:#ffd24a}.favBtn.on{background:#3a2f0c;border-color:#ffd24a}
 .licList{margin:6px 6px;padding:0 18px 0 6px;line-height:1.7}.licList li{margin:6px 0}
 .mvList button.mvMore{grid-column:1/-1;background:transparent;border-style:dashed;opacity:.85}.mvHint{grid-column:1/-1;font-size:13px;opacity:.75;margin-top:2px}.mvList button.mvLikely{border-color:#7dd3fc;background:#0b3a66;font-weight:700}
+
+/* أيقونات SVG بدل حروف الرموز (الخط مافيهوش ✕/✓/↓) */
+.xg{width:15px;height:15px;display:block;margin:0 auto;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;pointer-events:none}
+.ck{width:12px;height:12px;display:inline-block;vertical-align:-1px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+/* تراخيص مفتوحة المصدر */
+.lic{margin:12px 0 0;text-align:start}
+.lic summary{cursor:pointer;font-weight:700;font-size:13.5px;color:var(--acc2);padding:6px 0}
+.licTx{max-height:220px;overflow:auto;font-size:10.5px;line-height:1.5;white-space:pre-wrap;text-align:left;background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:12px;padding:10px;color:#b6c8de}
