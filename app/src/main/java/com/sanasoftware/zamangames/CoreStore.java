@@ -156,6 +156,7 @@ final class CoreStore {
             final long[] backoff = {1000L, 3000L, 6000L};
             for (int attempt = 0; attempt < backoff.length + 1; attempt++) {
                 r = installOnce(c, e, pr);
+                if (attempt > 0 || !r.equals("ok")) ZgLog.w("cores", "install " + e.name + " attempt " + (attempt + 1) + "/" + (backoff.length + 1) + " -> " + r);
                 if (!isRetryable(r)) return r;
                 if (attempt < backoff.length) {
                     try { Thread.sleep(backoff[attempt]); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }

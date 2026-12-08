@@ -35,6 +35,16 @@
   var msgT = null;
   function say(t) { if (msgLine) { msgLine.textContent = t; msgLine.hidden = !t; if (msgT) clearTimeout(msgT); if (t) msgT = setTimeout(function () { msgLine.hidden = true; }, 4500); } }
 
+  // فشل تنزيل النواة: سطر واضح للمستخدم بدل رسالة عامة، ومعاه إن التحميل هيكمّل من اللي اتنزّل.
+  var CORE_ERR = {
+    network: 'مش قادر أنزّل الكور، هجرب تاني. النت قطع، والتحميل هيكمّل من اللي اتنزّل.',
+    core_bad: 'مش قادر أنزّل الكور، هجرب تاني. الملف اللي نزل مش سليم فاتلغى.',
+    core_space: 'مش قادر أنزّل الكور: مفيش مساحة كفاية. فضّي شوية من التخزين وجرّب تاني.',
+    not_published: 'الكور دي لسه مش متاحة للتنزيل. هجرب تاني بعدين.',
+    core_play: 'النسخة دي مش بتنزّل كور. استخدم النسخة المباشرة.'
+  };
+  function coreErrorText(code) { return CORE_ERR[code] || 'مش قادر أنزّل الكور، هجرب تاني.'; }
+
   function startDl(url, system, name, id) {
     var r = parse(call(function () { return A().startDownload(url, system || '', name || ''); }, ''));
     if (!r || !r.ok) { say(L.errorText(r && r.error)); return; }
@@ -65,8 +75,8 @@
         var sel = sysPicker(); row.appendChild(sel);
         var go = el('button', 'zgMini', 'حمّل'); go.onclick = function () { if (!sel.value) return; delete jobs[id]; startDl(j.url, sel.value, j.name, j.gameId); }; row.appendChild(go);
       } else {
-        row.appendChild(el('div', 'small warn', L.errorText(j.error)));
-        var rs = el('button', 'zgMini', 'كمّل'); rs.onclick = function () { delete jobs[id]; if (j.core) { call(function () { A().installCore(j.core); }); } else startDl(j.url, j.system, j.name, j.gameId); }; row.appendChild(rs);
+        row.appendChild(el('div', 'small warn', j.core ? coreErrorText(j.error) : L.errorText(j.error)));
+        var rs = el('button', 'zgMini', j.core ? 'جرّب تاني' : 'كمّل'); rs.onclick = function () { delete jobs[id]; if (j.core) { call(function () { A().installCore(j.core); }); } else startDl(j.url, j.system, j.name, j.gameId); }; row.appendChild(rs);
         var d = el('button', 'zgMini', 'شيل'); d.onclick = function () { delete jobs[id]; drawJobs(); }; row.appendChild(d);
       }
       dlBox.appendChild(row);
