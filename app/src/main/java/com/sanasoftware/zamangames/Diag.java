@@ -109,21 +109,72 @@ final class Diag {
         } catch (Throwable ignored) { }
     }
 
-    /** One summary per game session. Always sent (denominator for crash rates); the log tail only when it looked broken. */
-    static void session(Context c, boolean gotFrame, int[] fps, long seconds, int audioFill) {
+    /**
+     * One summary per game session. Always sent (denominator for crash rates). The pacing numbers ride along so a
+     * slow session can be read without the log: the rolling window, and the warm-up (first 60 s) against the steady
+     * state. The log tail is only attached when the session looked broken; the metric lines always are.
+     */
+    static void session(Context c, boolean gotFrame, int[] fps, long seconds, int audioFill, String timingStats, String timeline) {
         try {
             if (!enabled(c)) return;
             int n = fps == null ? 0 : fps.length;
             int[] s = fps == null ? new int[0] : fps.clone(); java.util.Arrays.sort(s);
-            int med = n == 0 ? 0 : s[n / 2], p90 = n == 0 ? 0 : s[Math.min(n - 1, n * 9 / 10)], min = n == 0 ? 0 : s[0];
+            int med = percentile(s, 0.50), p90 = percentile(s, 0.90), min = n == 0 ? 0 : s[0];
             boolean broken = !gotFrame || med < 20;
+            FrameStats fs = FrameStats.parse(timingStats, timeline);
             JSONObject o = base(c, "play");
             long sum = 0; for (int v : s) sum += v;
-            o.put("got_frame", gotFrame).put("fps_avg", n == 0 ? 0 : Math.round(sum / (float) n)).put("fps_min", min).put("fps_p1", min).put("fps_median", med).put("fps_p90", p90).put("samples", n).put("seconds", seconds).put("audio_fill", audioFill).put("broken", broken);
-            { String all = ZgLog.readAll(c); String fp = frameFingerprints(all); if (broken || !fp.isEmpty()) { String tail = all.length() > 16_000 ? all.substring(all.length() - 16_000) : all; o.put("log_tail", (fp.isEmpty() ? "" : fp + "\n") + scrub(tail)); } }
+            o.put("got_frame", gotFrame).put("fps_avg", n == 0 ? 0 : Math.round(sum / (float) n)).put("fps_min", min)
+                    .put("fps_p1", percentile(s, 0.01)).put("fps_p5", percentile(s, 0.05)).put("fps_median", med)
+                    .put("fps_p90", p90).put("fps_p95", percentile(s, 0.95)).put("samples", n).put("seconds", seconds)
+                    .put("audio_fill", audioFill).put("broken", broken);
+            if (fs.n > 0 || fs.buckets > 0) {
+                o.put("ftime_n", fs.n).put("ftime_p50_ms", ms(fs.p50Us)).put("ftime_p95_ms", ms(fs.p95Us))
+                        .put("ftime_p99_ms", ms(fs.p99Us)).put("ftime_max_ms", ms(fs.maxUs)).put("jank_pct", fs.jankPct)
+                        .put("warm_frames", fs.warmFrames).put("warm_over20_pct", FrameStats.pctOf(fs.warmFrames, fs.warmOver20)).put("warm_mean_ms", fs.warmMeanMs)
+                        .put("steady_frames", fs.steadyFrames).put("steady_over20_pct", FrameStats.pctOf(fs.steadyFrames, fs.steadyOver20)).put("steady_mean_ms", fs.steadyMeanMs)
+                        .put("jank_buckets", fs.jankBuckets).put("buckets", fs.buckets);
+                if (!fs.timeline.isEmpty()) o.put("frame_timeline", fs.timeline);
+            }
+            { String all = ZgLog.readAll(c); String fp = frameFingerprints(all);
+              StringBuilder t = new StringBuilder();
+              if (broken || !fp.isEmpty()) { if (!fp.isEmpty()) t.append(fp).append('\n'); String tail = all.length() > 16_000 ? all.substring(all.length() - 16_000) : all; t.append(scrub(tail)); }
+              String m = metricsTail(all); if (!m.isEmpty()) { if (t.length() > 0) t.append('\n'); t.append(m); }
+              if (t.length() > 0) o.put("log_tail", t.toString()); }
             put(c, o);
             flush(c);
         } catch (Throwable ignored) { }
+    }
+
+    private static double ms(int us) { return Math.round(us / 100.0) / 10.0; }
+
+    /** Nearest-rank percentile of an already sorted array; 0 when there is nothing to read. */
+    static int percentile(int[] sorted, double p) {
+        if (sorted == null || sorted.length == 0) return 0;
+        int i = (int) Math.round(p * (sorted.length - 1));
+        return sorted[Math.max(0, Math.min(sorted.length - 1, i))];
+    }
+
+    /**
+     * The last line of each metric the player writes (speed, phase, threads, device, audio, frametime), in the order
+     * they were written. Small and always useful: it says which part was loaded (core, renderer, audio, UI) even when
+     * nothing crashed, so a slow session does not need a crash report to be read.
+     */
+    private static String metricsTail(String log) {
+        if (log == null || log.isEmpty()) return "";
+        String[] tags = {"speed ", "phase ", "frametime ", "threads ", "device ", "audio ", "quality "};
+        String[] last = new String[tags.length];
+        for (String line : log.split("\n")) {
+            for (int i = 0; i < tags.length; i++) if (line.contains(tags[i])) { last[i] = line.trim(); break; }
+        }
+        StringBuilder b = new StringBuilder();
+        for (String l : last) {
+            if (l == null) continue;
+            if (b.length() + l.length() > 4000) break;
+            if (b.length() > 0) b.append('\n');
+            b.append(l);
+        }
+        return scrub(b.toString());
     }
 
     /** The frame fingerprint lines the core writes when a capture config is present. They can sit anywhere in the log, so they are pulled out whole instead of relying on the tail window. */

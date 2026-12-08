@@ -23,6 +23,7 @@
 #include <EGL/egl.h>
 
 #include <string>
+#include <chrono>
 #include <vector>
 #include <unordered_set>
 #include <mutex>
@@ -135,6 +136,23 @@ public:
     std::string getVideoStats() { return videoStats() + " " + getTimingStats(); }
 
     long getEmuFrames() { return emuFrames; }
+
+    // Zaman Games: frame pacing. A rolling window gives the current p50/p95/p99 of the interval between
+    // emulated frames, and a timeline of 10-second buckets gives the warm-up phase and the steady state
+    // separately. Measurement only: one clock read per frame, no rendering change.
+    void noteFrameInterval(long long v);
+    std::string getFrameTimeline();
+    static constexpr int kFrameWindow = 600;
+    static constexpr int kBuckets = 120;
+    static constexpr long long kBucketUs = 10000000LL;
+    struct FrameBucket { long long n = 0, sumUs = 0, maxUs = 0, over20 = 0, over33 = 0; };
+    unsigned int frameUs[kFrameWindow] = {};
+    int frameUsIdx = 0, frameUsCount = 0;
+    FrameBucket buckets[kBuckets];
+    int bucketCount = 0;
+    long long sessionUs = 0;
+    std::chrono::steady_clock::time_point lastFrameStart{};
+    std::mutex frameMutex;
 
     std::atomic<long> emuFrames{0};
     std::string getTimingStats();

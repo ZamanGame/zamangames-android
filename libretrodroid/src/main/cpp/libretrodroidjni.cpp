@@ -627,6 +627,10 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_refreshAsp
 
 extern std::string zamanGetPhaseLine();
 extern std::string zamanGetPhaseLineB();
+extern "C" JNIEXPORT jstring JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getFrameTimeline(JNIEnv* env, jclass obj) {
+    return env->NewStringUTF(libretrodroid::LibretroDroid::getInstance().getFrameTimeline().c_str());
+}
+
 extern "C" JNIEXPORT jstring JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getPhaseStats(JNIEnv* env, jclass obj) {
  return env->NewStringUTF(zamanGetPhaseLine().c_str());
 }

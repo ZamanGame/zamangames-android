@@ -78,6 +78,9 @@ class PlayerActivity : ComponentActivity() {
     private val uiH = android.os.Handler(android.os.Looper.getMainLooper())
     private var diagSent = false
     private val fpsSamples = ArrayList<Int>()
+    /** Last pacing numbers the core reported (rolling window + per-10-second timeline), sent with the session report. */
+    private var lastTiming = ""
+    private var lastTimeline = ""
     private val audioFill = ArrayList<Int>()
     private var userPickedHigh = false
     private val startedMs = android.os.SystemClock.elapsedRealtime()
@@ -350,7 +353,9 @@ class PlayerActivity : ComponentActivity() {
                 }
             } catch (e: Throwable) { }
             // emulated frames per second over this window, so a game that runs slower than the console shows up in the log with its real speed
-            try { val nowT = android.os.SystemClock.elapsedRealtime(); val f = v.emuFrames(); if (nowT > lastTm) { val efps = Math.round((f - lastF) * 10000f / (nowT - lastTm)) / 10f; if (n >= 2) fpsSamples.add(Math.round(efps)); val live = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED); if (live) { pausedLogged = false; ZgLog.w("speed", "sys=$sys t=" + (n * 5) + "s emu_fps=" + efps + " menu=" + (menu != null) + fillTxt + " " + v.videoStats()) } else if (!pausedLogged) { pausedLogged = true; ZgLog.w("speed", "paused sys=$sys t=" + (n * 5) + "s the app is in the background, counters are not advancing, so no fps is reported here") } }; lastF = f; lastTm = nowT } catch (e: Throwable) { }
+            try { val nowT = android.os.SystemClock.elapsedRealtime(); val f = v.emuFrames(); if (nowT > lastTm) { val efps = Math.round((f - lastF) * 10000f / (nowT - lastTm)) / 10f; if (n >= 2) fpsSamples.add(Math.round(efps)); val live = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED); if (live) { pausedLogged = false; val vs = v.videoStats(); lastTiming = vs; ZgLog.w("speed", "sys=$sys t=" + (n * 5) + "s emu_fps=" + efps + " menu=" + (menu != null) + fillTxt + " " + vs) } else if (!pausedLogged) { pausedLogged = true; ZgLog.w("speed", "paused sys=$sys t=" + (n * 5) + "s the app is in the background, counters are not advancing, so no fps is reported here") } }; lastF = f; lastTm = nowT } catch (e: Throwable) { }
+            // Frame pacing per 10 seconds, once a minute: warm-up and steady state stay readable apart in the log.
+            if (n > 0 && n % 12 == 0) try { val tl = v.frameTimeline(); if (tl.isNotEmpty()) { lastTimeline = tl; ZgLog.w("frametime", "t=" + (n * 5) + "s " + tl) } } catch (e: Throwable) { }
             if (n < 120) h.postDelayed(this, 5000)     // first 2 minutes only: enough to see underruns, small log
         } }
         h.postDelayed(tick, 3000)
@@ -1015,7 +1020,8 @@ class PlayerActivity : ComponentActivity() {
         super.onPause()
         try { val ms = android.os.SystemClock.elapsedRealtime() - tPause; if (ms > 250) ZgLog.w("player", "onPause took " + ms + "ms finishing=" + isFinishing + " (this is the wait on the GL thread)") } catch (e: Throwable) { }
     }
-    override fun onDestroy() { PlayFix.markDestroying(this); closeMenu(); try { if (isFinishing && !diagSent) { diagSent = true; Diag.session(this, gotFrame, fpsSamples.toIntArray(), (android.os.SystemClock.elapsedRealtime() - startedMs) / 1000, if (audioFill.isEmpty()) -1 else audioFill.sum() / audioFill.size) } } catch (e: Throwable) { }; try { ZgLog.w("player", "onDestroy finishing=" + isFinishing + " gotFrame=" + gotFrame) } catch (e: Throwable) { }; GamePadView.gameMode = null; if (gotFrame) PlayerPrefs.get(this@PlayerActivity).edit().putBoolean("gfxrun_$gameKey", false).apply(); if (isFinishing) { File(cacheDir, "game").deleteRecursively(); try { stateFile("bg").delete(); File(stateFile("bg").path + ".pending").delete() } catch (e: Exception) { } }; cancelBgState(); statsWorker.shutdown(); super.onDestroy()
+    override fun onDestroy() { PlayFix.markDestroying(this); closeMenu(); try { if (isFinishing && !diagSent) { diagSent = true; try { retro?.frameTimeline()?.let { if (it.isNotEmpty()) lastTimeline = it } } catch (e: Throwable) { }
+                Diag.session(this, gotFrame, fpsSamples.toIntArray(), (android.os.SystemClock.elapsedRealtime() - startedMs) / 1000, if (audioFill.isEmpty()) -1 else audioFill.sum() / audioFill.size, lastTiming, lastTimeline) } } catch (e: Throwable) { }; try { ZgLog.w("player", "onDestroy finishing=" + isFinishing + " gotFrame=" + gotFrame) } catch (e: Throwable) { }; GamePadView.gameMode = null; if (gotFrame) PlayerPrefs.get(this@PlayerActivity).edit().putBoolean("gfxrun_$gameKey", false).apply(); if (isFinishing) { File(cacheDir, "game").deleteRecursively(); try { stateFile("bg").delete(); File(stateFile("bg").path + ".pending").delete() } catch (e: Exception) { } }; cancelBgState(); statsWorker.shutdown(); super.onDestroy()
 
     }
 }

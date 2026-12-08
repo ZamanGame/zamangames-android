@@ -17,6 +17,8 @@
 
 #include <jni.h>
 #include <chrono>
+#include <algorithm>
+#include <cmath>
 
 #include <EGL/egl.h>
 
@@ -553,6 +555,9 @@ void LibretroDroid::step() {
         runUs += elapsed;
         if (elapsed > runMaxUs.load()) runMaxUs = elapsed;
         emuFrames++;
+        // Zaman Games: frame pacing, measured from frame start to frame start so a slow render or a wait shows up too.
+        if (lastFrameStart.time_since_epoch().count() != 0) noteFrameInterval(us(lastFrameStart, t));
+        lastFrameStart = t;
     }
     stepCount++;
 
@@ -755,11 +760,66 @@ void LibretroDroid::setViewportAlignment(unsigned int viewportAlignment) {
 
 } //namespace libretrodroid
 
+// Zaman Games: one clock reading per frame is all this needs. Intervals above 5 s are a pause, a menu or a
+// loading screen, not a slow frame, so they are dropped instead of poisoning the window.
+void libretrodroid::LibretroDroid::noteFrameInterval(long long v) {
+    if (v <= 0 || v > 5000000LL) return;
+    std::lock_guard<std::mutex> lock(frameMutex);
+    frameUs[frameUsIdx] = static_cast<unsigned int>(v);
+    frameUsIdx = (frameUsIdx + 1) % kFrameWindow;
+    if (frameUsCount < kFrameWindow) frameUsCount++;
+    sessionUs += v;
+    int b = static_cast<int>(sessionUs / kBucketUs);
+    if (b >= kBuckets) b = kBuckets - 1;
+    FrameBucket &bk = buckets[b];
+    bk.n++;
+    bk.sumUs += v;
+    if (v > bk.maxUs) bk.maxUs = v;
+    if (v > 20000LL) bk.over20++;
+    if (v > 33333LL) bk.over33++;
+    if (b + 1 > bucketCount) bucketCount = b + 1;
+}
+
+/** b<index> n=<frames> o20=<frames over 20 ms> o33=<frames over 33.3 ms> sum_us= max_us=, one per 10 seconds. */
+std::string libretrodroid::LibretroDroid::getFrameTimeline() {
+    std::lock_guard<std::mutex> lock(frameMutex);
+    std::string s;
+    for (int i = 0; i < bucketCount; i++) {
+        const FrameBucket &b = buckets[i];
+        if (i) s += ';';
+        s += "b" + std::to_string(i) + " n=" + std::to_string(b.n) + " o20=" + std::to_string(b.over20) +
+             " o33=" + std::to_string(b.over33) + " sum_us=" + std::to_string(b.sumUs) + " max_us=" + std::to_string(b.maxUs);
+    }
+    return s;
+}
+
 // Cumulative microseconds, read by the existing 5-second stats sampler. No per-frame logging.
 // Callback render time can be inside retro_run and is not additive to run_us.
 std::string libretrodroid::LibretroDroid::getTimingStats() {
+    std::string pacing;
+    {
+        std::vector<unsigned int> w;
+        int cnt;
+        {
+            std::lock_guard<std::mutex> lock(frameMutex);
+            cnt = frameUsCount;
+            w.assign(frameUs, frameUs + cnt);
+        }
+        pacing = " ftime_n=" + std::to_string(cnt);
+        if (cnt >= 30) {
+            std::sort(w.begin(), w.end());
+            auto pct = [&w](double p) { return w[std::min<size_t>(w.size() - 1, static_cast<size_t>(p * w.size()))]; };
+            unsigned int p50 = pct(0.50), p95 = pct(0.95), p99 = pct(0.99);
+            int jank = 0;
+            for (unsigned int v : w) if (static_cast<long long>(v) * 2 > static_cast<long long>(p50) * 3) jank++;
+            pacing += " ftime_p50_us=" + std::to_string(p50) + " ftime_p95_us=" + std::to_string(p95) +
+                      " ftime_p99_us=" + std::to_string(p99) + " ftime_max_us=" + std::to_string(w.back()) +
+                      " jank_pct=" + std::to_string(static_cast<int>(std::lround(100.0 * jank / w.size()))) +
+                      " fps_win=" + std::to_string(p50 == 0 ? 0 : static_cast<int>(std::lround(1000000.0 / p50)));
+        }
+    }
     return "timing_total run_us=" + std::to_string(runUs.load()) + " render_us=" + std::to_string(renderUs.load()) +
         " sync_us=" + std::to_string(syncUs.load()) + " run_max_us=" + std::to_string(runMaxUs.load()) +
         " steps=" + std::to_string(stepCount.load()) + " requested=" + std::to_string(requestedCount.load()) +
-        " runs=" + std::to_string(emuFrames.load()) + " renders=" + std::to_string(renderCount.load());
+        " runs=" + std::to_string(emuFrames.load()) + " renders=" + std::to_string(renderCount.load()) + pacing;
 }

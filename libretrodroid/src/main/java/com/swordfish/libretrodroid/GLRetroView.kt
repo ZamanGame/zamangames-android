@@ -57,6 +57,9 @@ class GLRetroView(
     fun emuFrames(): Long = LibretroDroid.getEmuFrames()
     fun videoStats(): String = LibretroDroid.getVideoStats()
 
+    /** Zaman Games: per-10-second frame pacing buckets (b0 n= o20= o33= sum_us= max_us=), separated by ;. */
+    fun frameTimeline(): String = LibretroDroid.getFrameTimeline()
+
     /**
      * Called when the player is being left for good. Stops stepping and pauses the core immediately, so the
      * lifecycle pause below does not have to wait for a GL thread that is busy inside retro_run().
