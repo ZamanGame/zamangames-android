@@ -1020,32 +1020,7 @@ public class Bridge {
     @JavascriptInterface
     public String getQuality() { return prefs().getString("quality", autoQuality(activity)); }
     /** Default graphics level picked from the phone. The rules live in DeviceTier, which is pure and unit tested; this only collects the inputs. Used until the user chooses. */
-    public static String autoQuality(android.content.Context c) { return tier(c, true).level; }
-
-    /** "level|reason" for a caller that needs the tier without a second device line in the log. */
-    public static String tierNoLog(android.content.Context c) {
-        DeviceTier.Tier t = tier(c, false);
-        return t.level + "|" + t.reason;
-    }
-
-    /** Raw RAM in GB as the tier sees it (ActivityManager totalMem, /proc/meminfo when that reads 0). */
-    public static double ramGb(android.content.Context c) {
-        try {
-            android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(android.content.Context.ACTIVITY_SERVICE);
-            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo(); am.getMemoryInfo(mi);
-            long totalBytes = mi.totalMem;
-            if (totalBytes <= 0) {
-                try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/meminfo"))) {
-                    String line; while ((line = r.readLine()) != null) {
-                        if (line.startsWith("MemTotal:")) { String[] parts = line.trim().split("\\s+"); if (parts.length > 1) totalBytes = Long.parseLong(parts[1]) * 1024L; }
-                    }
-                } catch (Throwable ignored) { }
-            }
-            return totalBytes / 1073741824.0;
-        } catch (Throwable t) { return 0; }
-    }
-
-    private static DeviceTier.Tier tier(android.content.Context c, boolean log) {
+    public static String autoQuality(android.content.Context c) {
         try {
             android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(android.content.Context.ACTIVITY_SERVICE);
             android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo(); am.getMemoryInfo(mi);
@@ -1065,12 +1040,12 @@ public class Bridge {
             String gpu = "";
             try { gpu = c.getSharedPreferences("zg_diag", android.content.Context.MODE_PRIVATE).getString("gpu", ""); } catch (Throwable ignored) { }
             DeviceTier.Tier tier = DeviceTier.pick(soc, android.os.Build.HARDWARE, gpu, gb, cores, lowRam);
-            if (log) ZgLog.w("device", "tier=" + tier.level + " because=" + tier.reason + " ram_gb=" + String.format(java.util.Locale.US, "%.1f", gb)
+            ZgLog.w("device", "tier=" + tier.level + " because=" + tier.reason + " ram_gb=" + String.format(java.util.Locale.US, "%.1f", gb)
                     + " cores=" + cores + " gpu=" + (gpu == null || gpu.isEmpty() ? "unknown" : gpu) + " soc=" + (soc.isEmpty() ? "?" : soc)
                     + " ram_kb_raw=" + meminfoKb + " ram_total_bytes=" + totalBytes + " memclass_mb=" + am.getMemoryClass() + " ram_source=" + ramSource);
-            return tier;
+            return tier.level;
         } catch (Throwable t) { }
-        return new DeviceTier.Tier(DeviceTier.BALANCED, "fallback");
+        return "balanced";
     }
 
     @JavascriptInterface

@@ -93,8 +93,6 @@ class PlayerActivity : ComponentActivity() {
     private var pRuns = 0L
     private val audioFill = ArrayList<Int>()
     private var userPickedHigh = false
-    private var ps2AutoRes: String? = null      // PS2 resolution picked from the device tier; null = the user chose
-    private var ps2AutoLogged = false
     private val startedMs = android.os.SystemClock.elapsedRealtime()
     @Volatile private var loading = true
 
@@ -121,7 +119,7 @@ class PlayerActivity : ComponentActivity() {
             val r = if (q == "high") "1280x960" else "640x480"   // SD and balanced = the console's own 640x480 (conservative for weak phones), HD = 2x
             arrayOf(Variable("reicast_internal_resolution", r), Variable("flycast_internal_resolution", r)) }
         // PS2 (Play!). Option names/values from the core's main_libretro.cpp. Native 1x unless the user picked HD on purpose: the automatic pick must not push a mid-range GPU to 2x.
-        "ps2" -> arrayOf(Variable("play_res_multi", ps2AutoRes ?: if (q == "high" && step == 0 && userPickedHigh) "2x" else "1x"),
+        "ps2" -> arrayOf(Variable("play_res_multi", if (q == "high" && step == 0 && userPickedHigh) "2x" else "1x"),
             Variable("play_presentation_mode", "Fit Screen"), Variable("play_ee_speed", "100%"))
         // Saturn (Yabause): built-in HLE BIOS, so no BIOS file is ever needed from the user (option seen in the core's own strings: "Force HLE BIOS" disabled|enabled)
         "saturn" -> arrayOf(Variable("yabause_force_hle_bios", "enabled"))
@@ -130,40 +128,6 @@ class PlayerActivity : ComponentActivity() {
             Variable("pcsx_rearmed_pad1type", if (GamePadView.modeOf(PlayerPrefs.get(this@PlayerActivity), "psx") != "dpad") "analog" else "standard"))
         else -> arrayOf()
     }
-
-    /**
-     * PS2 internal resolution when the user has not chosen a graphics level.
-     * High tier (6 GB+ with a strong GPU) gets 2x; mid, low and an unknown device stay at the console's own 1x.
-     * Returns null when the user chose, so the old rule applies and the user's pick is never overridden.
-     */
-    private fun ps2AutoPick(spq: android.content.SharedPreferences, step: Int): String? {
-        val chosen = spq.getString("gq_$gameKey", null) ?: spq.getString("quality", null)
-        if (chosen != null) {
-            if (!ps2AutoLogged) {
-                ps2AutoLogged = true
-                ZgLog.w("ps2auto", "tier=" + tierParts()[0] + " ram_gb=" + ramGbText() + " cores=" + Runtime.getRuntime().availableProcessors()
-                        + " decision=" + (if (chosen == "high" && step == 0) "2x" else "1x") + " reason=user-choice(" + chosen + ")")
-            }
-            return null
-        }
-        if (step != 0) return "1x"
-        val parts = tierParts()
-        val res = if (parts[0] == "high") "2x" else "1x"
-        if (!ps2AutoLogged) {
-            ps2AutoLogged = true
-            ZgLog.w("ps2auto", "tier=" + parts[0] + " ram_gb=" + ramGbText() + " cores=" + Runtime.getRuntime().availableProcessors()
-                    + " decision=" + res + " reason=" + parts[1] + " source=auto")
-        }
-        return res
-    }
-
-    /** Device tier as [level, reason], from the same rules the graphics default uses. */
-    private fun tierParts(): Array<String> {
-        val t = try { Bridge.tierNoLog(this).split("|") } catch (e: Throwable) { emptyList<String>() }
-        return arrayOf(t.getOrElse(0) { "balanced" }, t.getOrElse(1) { "unknown" })
-    }
-
-    private fun ramGbText(): String = String.format(java.util.Locale.US, "%.1f", try { Bridge.ramGb(this) } catch (e: Throwable) { 0.0 })
 
     /** Puts the game view in the screen: whole screen (stretch), or a centred 4:3 box. */
     private class ShapeHolder(ctx: android.content.Context) : FrameLayout(ctx) {
@@ -347,8 +311,6 @@ class PlayerActivity : ComponentActivity() {
             val q = if (spq.getBoolean("batt_$gameKey", spq.getBoolean("battDefault", false))) "low" else (spq.getString("gq_$gameKey", null) ?: spq.getString("quality", null) ?: Bridge.autoQuality(this@PlayerActivity))
             quality = q
             userPickedHigh = (spq.getString("gq_$gameKey", null) ?: spq.getString("quality", null)) == "high" && !spq.getBoolean("batt_$gameKey", spq.getBoolean("battDefault", false))
-            // PS2 graphics level: the user's own choice always wins; with no choice on record the device tier decides.
-            if (sys == "ps2") ps2AutoRes = ps2AutoPick(spq, gfxStep)
             var vars = qualityVariables(sys, if (gfxStep >= 1 && sys != "psp") "low" else q, gfxStep)
             try {
                 val hit = GameProfiles.find(this@PlayerActivity, sys, File(gamePath).name, spq.getBoolean("noprof_$gameKey", false))
