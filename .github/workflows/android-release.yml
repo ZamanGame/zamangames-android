@@ -1,11 +1,10 @@
 name: Android release
 
-# Builds the release APK on every push to main and publishes it to
-# ZamanGame/zamangames-releases (same layout as the Windows releases), then refreshes
-# the in-app update manifest. No release is ever published by hand.
+# Kept for a manual run only (2026-12-08). Releases are now built and published locally with
+# scripts/build-release.sh + scripts/ci-publish.sh, because GitHub Actions minutes for this
+# private repo are past the free allowance and a push-triggered build would burn them again.
+# Nothing here runs on a push any more: use "Run workflow" when you want the hosted path.
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
 
 permissions:

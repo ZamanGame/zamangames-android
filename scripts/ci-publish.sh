@@ -80,6 +80,14 @@ curl -fsS -X POST -H "$AUTH" -H 'Content-Type: application/json' \
   "https://uploads.github.com/repos/$REPO/releases/$LATEST_ID/assets?name=manifest.json" > /dev/null
 echo "manifest updated"
 
+# The site follows a release the moment it is published: a repository_dispatch makes the site's
+# own workflow rewrite the download buttons immediately instead of waiting for its hourly sweep.
+SITE_REPO="${SITE_REPO:-ZamanGame/zamangame.github.io}"
+curl -fsS -X POST -H "$AUTH" -H "$ACCEPT" -H 'Content-Type: application/json' \
+  --data-binary "$(jq -nc --arg t "$TAG" '{event_type:"release-published",client_payload:{tag:$t}}')" \
+  "https://api.github.com/repos/$SITE_REPO/dispatches" > /dev/null \
+  && echo "site dispatch sent" || echo "warning: site dispatch failed (the hourly sweep will still catch it)"
+
 # marks that this run actually published, so the push step knows whether to announce
 if [ -n "${RUNNER_TEMP:-}" ]; then : > "$RUNNER_TEMP/zg-published"; fi
 echo "release_url=https://github.com/$REPO/releases/tag/$TAG"
