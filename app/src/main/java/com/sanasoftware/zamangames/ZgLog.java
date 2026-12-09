@@ -18,15 +18,30 @@ final class ZgLog {
 
     static synchronized void init(Context c) {
         if (file != null) return;
+        long t0 = android.os.SystemClock.uptimeMillis();
         file = new File(c.getFilesDir(), "zg-log.txt");
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> { w("CRASH", "thread " + t.getName(), e); if (prev != null) prev.uncaughtException(t, e); });
         capture = new StringBuilder();
+        // Each phase is timed and written as one line, so a slow start names the phase that cost the time instead of
+        // leaving us to guess. to_init_ms is measured from the system's own process start, not from here.
+        long a = android.os.SystemClock.uptimeMillis();
         logLastExits(c);
+        long b = android.os.SystemClock.uptimeMillis();
         ingestNativeCrash(c);
+        long d = android.os.SystemClock.uptimeMillis();
         ingestCrumbs(c);
+        long e = android.os.SystemClock.uptimeMillis();
         String cap = capture.toString(); capture = null;
+        w("startup", "exit_reasons_ms=" + (b - a) + " native_ms=" + (d - b) + " crumbs_ms=" + (e - d) + " to_init_ms=" + (t0 - processStartUptime()));
         try { Diag.onLaunch(c, cap.length() > 0, cap); } catch (Throwable ignored) { }
+        w("startup", "launch_report_ms=" + (android.os.SystemClock.uptimeMillis() - e));
+    }
+
+    /** The system's uptime when this process started, so a start-to-log number is real and not just this method. */
+    private static long processStartUptime() {
+        try { if (android.os.Build.VERSION.SDK_INT >= 24) return android.os.Process.getStartUptimeMillis(); } catch (Throwable ignored) { }
+        return android.os.SystemClock.uptimeMillis();
     }
 
     private static StringBuilder capture;
