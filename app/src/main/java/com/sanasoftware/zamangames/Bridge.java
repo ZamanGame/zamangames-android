@@ -1065,7 +1065,6 @@ public class Bridge {
     public void setUpdateNotify(boolean on) {
         try {
             prefs().edit().putBoolean("updateNotify", on).apply();
-            ZgFcm.sync(activity);
             if (on) ZgUpdateWorker.schedule(activity); else ZgUpdateWorker.cancel(activity);
             ZgLog.w("update", "bg notify set " + on);
         } catch (Exception e) { ZgLog.w("update", "setUpdateNotify failed: " + e.getClass().getSimpleName()); }
@@ -1083,34 +1082,21 @@ public class Bridge {
         } catch (Exception e) { return "{}"; }
     }
 
-    /** "on", "off", or "unconfigured" when this build has no Firebase values: the settings page says which. */
-    @JavascriptInterface
-    public String pushState() {
-        try { return ZgFcm.configured(activity) ? (ZgUpdateNotify.enabled(activity) ? "on" : "off") : "unconfigured"; } catch (Exception e) { return "unconfigured"; }
-    }
-
     /**
-     * Everything the updates screen needs to say why a push did or did not arrive. Permission and the token are
-     * read from the system; the topic is not readable from the system, so the app reports its own last attempt.
+     * What the updates screen reports. There is no push service in this build: the only path is the periodic
+     * check (WorkManager, every 6 hours) plus the check on app open, so this says when the last check ran, what
+     * was drawn, and whether the phone would show it.
      */
     @JavascriptInterface
     public String pushDiag() {
         org.json.JSONObject o = new org.json.JSONObject();
         try {
-            android.content.SharedPreferences sp = activity.getSharedPreferences("zg_push", android.content.Context.MODE_PRIVATE);
             android.content.SharedPreferences up = activity.getSharedPreferences("zg_upd", android.content.Context.MODE_PRIVATE);
             boolean allowed = ZgUpdateNotify.notificationsAllowed(activity);
-            boolean asked = android.os.Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED;
-            o.put("cfg", ZgFcm.configured(activity));
-            o.put("gms", ZgFcm.gms(activity));
+            boolean ask = android.os.Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED;
             o.put("set", ZgUpdateNotify.enabled(activity));
-            o.put("perm", allowed ? "ok" : (asked ? "ask" : "off"));
-            o.put("sub", sp.getString("sub", ""));
-            o.put("subAt", sp.getLong("subAt", 0));
-            o.put("tok", sp.getString("tok", ""));
-            o.put("tokAt", sp.getLong("tokAt", 0));
-            o.put("pushAt", up.getLong("pushAt", 0));
-            o.put("pushCode", up.getInt("pushCode", 0));
+            o.put("perm", allowed ? "ok" : (ask ? "ask" : "off"));
+            o.put("checkAt", up.getLong("checkAt", 0));
             o.put("shownAt", up.getLong("shownAt", 0));
             o.put("shownCode", up.getInt("shownCode", 0));
             o.put("trayAt", up.getLong("trayAt", 0));
@@ -1119,7 +1105,6 @@ public class Bridge {
             o.put("chanImp", up.getInt("chanImp", -1));
             o.put("notified", up.getInt("notified", 0));
         } catch (Throwable ignored) { }
-        ZgFcm.refreshToken(activity);   // refreshed in the background; the next read shows the result
         return o.toString();
     }
 
@@ -1128,21 +1113,15 @@ public class Bridge {
     public boolean testNotif() { return ZgUpdateNotify.showTest(activity); }
 
     /**
-     * The local fallback for a phone where push cannot deliver (no Google services, or no FCM token):
-     * the check the app runs when it opens raises the update notification itself, once per version.
+     * The check the app runs when it opens raises the update notification itself, once per version.
      */
     @JavascriptInterface
     public boolean notifyUpdate(int code, String name) {
         try {
-            if (ZgFcm.tokenOk(activity)) return false;
             ZgUpdateNotify.showUpdate(activity, name == null ? "" : name, code);
             return true;
         } catch (Throwable t) { return false; }
     }
-
-    /** Re-subscribes to the update topic now and records the result for pushDiag(). */
-    @JavascriptInterface
-    public void resubscribe() { ZgFcm.subscribeNow(activity, null); }
 
     /** One line in the diagnostics log for the notification-tap path, so the feed can prove it ran. */
     @JavascriptInterface

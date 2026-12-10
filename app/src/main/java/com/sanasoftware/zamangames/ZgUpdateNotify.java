@@ -9,9 +9,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 
 /**
- * The update notification. Two things raise it and they share one record: the FCM push (primary) and the
- * check the app runs the moment it opens. There is no periodic background job any more, so nothing wakes
- * the device on a timer.
+ * The update notification. Two things raise it and they share one record: the periodic check (WorkManager,
+ * every 6 hours) and the check the app runs the moment it opens. There is no push service in this build:
+ * no server, no topic, no key.
  */
 final class ZgUpdateNotify {
     static final String CHANNEL = "zg_updates";
@@ -117,7 +117,7 @@ final class ZgUpdateNotify {
         } catch (Throwable t) { ZgLog.w("update", "tray check failed: " + t.getClass().getSimpleName()); }
     }
 
-    /** Draws the update notification. The push, the open-time check and the 6-hourly worker all go through here, so they look the same. */
+    /** Draws the update notification. The open-time check and the 6-hourly worker both go through here, so they look the same. */
     static void showUpdate(Context c, String name, int code) { showUpdate(c, name, code, false, 0); }
 
     /** Same notification with the APK size, when the caller knows it (the periodic check reads it from the manifest). */
