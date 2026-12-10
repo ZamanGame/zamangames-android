@@ -105,6 +105,21 @@ curl -fsS -X POST -H "$AUTH" -H "$ACCEPT" -H 'Content-Type: application/json' \
   "https://api.github.com/repos/$SITE_REPO/dispatches" > /dev/null \
   && echo "site dispatch sent" || echo "warning: site dispatch failed (the hourly sweep will still catch it)"
 
+# Update notification. The Cloudflare Worker zamangames-push sends the FCM message to the zg_updates
+# topic when the published manifest shows a version the Worker has not announced yet. The shared key
+# never lives in this repo: pass ZG_PUSH_KEY, or ZG_PUSH_KEY_FILE pointing at a file holding it.
+PUSH_URL="${ZG_PUSH_URL:-https://zamangames-push.zamangames-eg.workers.dev}"
+PUSH_KEY="${ZG_PUSH_KEY:-}"
+if [ -z "$PUSH_KEY" ] && [ -n "${ZG_PUSH_KEY_FILE:-}" ] && [ -f "${ZG_PUSH_KEY_FILE:-}" ]; then
+  PUSH_KEY=$(tr -d '\r\n' < "$ZG_PUSH_KEY_FILE")
+fi
+if [ -n "$PUSH_KEY" ]; then
+  PUSH_RES=$(curl -sS -m 30 -H "x-push-key: $PUSH_KEY" "$PUSH_URL/check" 2>&1 || echo '{"error":"request failed"}')
+  echo "push: $PUSH_RES"
+else
+  echo "warning: ZG_PUSH_KEY not set, so no update notification was sent (scripts/ci-push.js can send it by hand)"
+fi
+
 # marks that this run actually published, so the push step knows whether to announce
 if [ -n "${RUNNER_TEMP:-}" ]; then : > "$RUNNER_TEMP/zg-published"; fi
 echo "release_url=https://github.com/$REPO/releases/tag/$TAG"
