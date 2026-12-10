@@ -153,13 +153,15 @@ final class CoreStore {
             String r = "error";
             // A slow mobile line is the normal case, not an error: each retry resumes from the bytes already on disk,
             // so extra attempts cost nothing already paid for.
-            final long[] backoff = {1000L, 3000L, 6000L};
-            for (int attempt = 0; attempt < backoff.length + 1; attempt++) {
-                r = installOnce(c, e, pr);
-                if (attempt > 0 || !r.equals("ok")) ZgLog.w("cores", "install " + e.name + " attempt " + (attempt + 1) + "/" + (backoff.length + 1) + " -> " + r);
-                if (!isRetryable(r)) return r;
-                if (attempt < backoff.length) {
-                    try { Thread.sleep(backoff[attempt]); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+            final int total = CoreRetry.attempts();
+            for (int attempt = 0; attempt < total; attempt++) {
+                // Only the last attempt prints the exception: a DNS blip that the next attempt fixes must not read
+                // as a failure in the log or in the diagnostics feed.
+                r = installOnce(c, e, pr, CoreRetry.logDetail(attempt));
+                if (attempt > 0 || !r.equals("ok")) ZgLog.w("cores", "install " + e.name + " attempt " + (attempt + 1) + "/" + total + " -> " + r);
+                if (!CoreRetry.retryable(r)) return r;
+                if (attempt < total - 1) {
+                    try { Thread.sleep(CoreRetry.waitMs(attempt + 1)); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
                 }
             }
             ZgLog.w("cores", "install " + e.name + " gave up after retries -> " + r);
@@ -167,7 +169,7 @@ final class CoreStore {
         }
     }
 
-    static boolean isRetryable(String r) { return "error".equals(r) || "timeout".equals(r) || "nofile".equals(r) || "size".equals(r) || "sha".equals(r) || "elf".equals(r) || "move".equals(r); }
+    static boolean isRetryable(String r) { return CoreRetry.retryable(r); }
 
     /** Bytes a Range request may keep: only a plausible prefix of the file, never a complete or oversized part. */
     static long resumeFrom(long partLen, long total) { return partLen > 0 && total > 0 && partLen < total ? partLen : 0; }
@@ -208,7 +210,7 @@ final class CoreStore {
         } catch (Throwable t) { ZgLog.w("cores", "bundled hash failed " + name + ": " + t.getClass().getSimpleName()); return null; }
     }
 
-    private static String installOnce(Context c, Entry e, Progress pr) {
+    private static String installOnce(Context c, Entry e, Progress pr, boolean logDetail) {
         File tmp = null;
         try {
             JSONObject s = state(c), cur = s.optJSONObject(e.name);
@@ -260,13 +262,18 @@ final class CoreStore {
             return "ok";
         } catch (java.net.SocketTimeoutException te) {
             long have = tmp != null && tmp.isFile() ? tmp.length() : 0;
-            ZgLog.w("cores", "install " + e.name + " timeout after " + (te.getMessage() == null ? "?" : te.getMessage()) + " have_bytes=" + have + " want=" + e.size);
+            if (logDetail) ZgLog.w("cores", "install " + e.name + " timeout after " + (te.getMessage() == null ? "?" : te.getMessage()) + " have_bytes=" + have + " want=" + e.size);
             return "timeout";
         } catch (java.io.FileNotFoundException fe) {
             File d2 = dir(c);
-            ZgLog.w("cores", "install " + e.name + " nofile isdir=" + d2.isDirectory() + " canwrite=" + d2.canWrite() + " free_mb=" + freeMb(c) + " tmp=" + (tmp == null ? "null" : tmp.getName()) + " msg=" + fe.getMessage());
+            if (logDetail) ZgLog.w("cores", "install " + e.name + " nofile isdir=" + d2.isDirectory() + " canwrite=" + d2.canWrite() + " free_mb=" + freeMb(c) + " tmp=" + (tmp == null ? "null" : tmp.getName()) + " msg=" + fe.getMessage());
             return "nofile";
-        } catch (Exception ex) { String m = String.valueOf(ex.getMessage()); if (m.length() > 120) m = m.substring(0, 120); ZgLog.w("cores", "install " + e.name + " exc " + ex.getClass().getName() + ": " + m.replaceAll("[?&]sig=[^&\\s]*|jwt=[^&\\s]*", "")); return "error"; }
+        } catch (Exception ex) {
+            // A retryable failure on a non-final attempt stays quiet: the attempt line above already says "error",
+            // and a second line naming the exception would make a fixed-by-retry blip look like a real failure.
+            if (logDetail) { String m = String.valueOf(ex.getMessage()); if (m.length() > 120) m = m.substring(0, 120); ZgLog.w("cores", "install " + e.name + " exc " + ex.getClass().getName() + ": " + m.replaceAll("[?&]sig=[^&\\s]*|jwt=[^&\\s]*", "")); }
+            return "error";
+        }
         finally { if (tmp != null) tmp.delete(); }
     }
 

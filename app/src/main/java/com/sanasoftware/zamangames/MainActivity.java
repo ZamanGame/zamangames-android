@@ -20,6 +20,8 @@ public class MainActivity extends Activity {
     private Bridge bridge;
     /** True when the app was opened by tapping the update notification: the page opens the update box once loaded. */
     private boolean openUpdate;
+    /** Process start, so startup can be measured from the launcher tap and not from onCreate. */
+    private final long startedAt = android.os.Process.getStartUptimeMillis();
 
     @Override
     protected void onCreate(Bundle state) {
@@ -35,6 +37,38 @@ public class MainActivity extends Activity {
             // opened from the push: that version was just announced, so the open-time check must not repeat it
             try { ZgUpdateNotify.markAnnounced(this, Integer.parseInt(String.valueOf(getIntent().getStringExtra("code")).trim())); } catch (Exception ignored) { }
         }
+        // Startup: put the window on screen first, then build the WebView. Creating the first WebView loads the
+        // WebView provider (safe-browsing init included) on the UI thread, which has been measured at seconds on
+        // real reports; doing it after the first frame means the user sees the app immediately while that runs.
+        final android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        box.setBackgroundColor(Color.parseColor("#02183f"));
+        box.setOnApplyWindowInsetsListener((v, ins) -> {
+            int l, t, r, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets i = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                l = i.left; t = i.top; r = i.right; b = i.bottom;
+            } else {
+                l = ins.getSystemWindowInsetLeft(); t = ins.getSystemWindowInsetTop();
+                r = ins.getSystemWindowInsetRight(); b = ins.getSystemWindowInsetBottom();
+            }
+            v.setPadding(l, t, r, b);
+            return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : ins.consumeSystemWindowInsets();
+        });
+        setContentView(box);
+        box.requestApplyInsets();
+        // The measurement the startup work is judged by: process start -> the first frame the user can see.
+        android.view.Choreographer.getInstance().postFrameCallback(f -> {
+            try { ZgLog.w("startup", "firstframe_ms=" + (android.os.Process.getStartUptimeMillis() - startedAt)); } catch (Throwable ignored) { }
+        });
+        box.post(() -> buildWeb(box));
+        // Android 13+ does not call onBackPressed once the app targets 35: use the back callback.
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
+    }
+
+    /** Builds the WebView shell. Runs after the first frame so the window is already visible while it loads. */
+    private void buildWeb(android.widget.FrameLayout box) {
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#02183f"));
         WebSettings s = web.getSettings();
@@ -67,30 +101,9 @@ public class MainActivity extends Activity {
         bridge = new Bridge(this, web);
         web.addJavascriptInterface(bridge, "ZamanAndroid");
         { Uri ru = getIntent() == null ? null : getIntent().getData(); if (ru != null && "com.sanasoftware.zamangames".equals(ru.getScheme())) web.post(() -> bridge.onGoogleRedirect(ru)); }
-        // Android 15+ draws apps edge to edge. Keep the page out from under the status bar, nav bar and camera cutout.
-        // The padding goes on a wrapper: a WebView ignores its own padding for page layout, so fixed bars and sheets stayed under the nav bar.
-        final android.widget.FrameLayout box = new android.widget.FrameLayout(this);
-        box.setBackgroundColor(Color.parseColor("#02183f"));
         box.addView(web, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        box.setOnApplyWindowInsetsListener((v, ins) -> {
-            int l, t, r, b;
-            if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets i = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                l = i.left; t = i.top; r = i.right; b = i.bottom;
-            } else {
-                l = ins.getSystemWindowInsetLeft(); t = ins.getSystemWindowInsetTop();
-                r = ins.getSystemWindowInsetRight(); b = ins.getSystemWindowInsetBottom();
-            }
-            v.setPadding(l, t, r, b);
-            return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : ins.consumeSystemWindowInsets();
-        });
-        setContentView(box);
-        box.requestApplyInsets();
         web.loadUrl("file:///android_asset/www/index.html");
-        // Android 13+ does not call onBackPressed once the app targets 35: use the back callback.
-        if (Build.VERSION.SDK_INT >= 33) {
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
-        }
+        try { ZgLog.w("startup", "webview_ready_ms=" + (android.os.Process.getStartUptimeMillis() - startedAt)); } catch (Throwable ignored) { }
     }
 
     /** True once when the app was opened from the update notification. */
@@ -121,7 +134,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         super.onRequestPermissionsResult(req, perms, res);
-        if (req == Bridge.REQ_LEGACY_STORAGE) web.post(() -> web.evaluateJavascript("window.zgAutoCheck&&window.zgAutoCheck()", null));
+        if (req == Bridge.REQ_LEGACY_STORAGE && web != null) web.post(() -> web.evaluateJavascript("window.zgAutoCheck&&window.zgAutoCheck()", null));
     }
 
     @Override
@@ -129,7 +142,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_PICK_FOLDER) {
             Uri tree = (res == RESULT_OK && data != null) ? data.getData() : null;
-            bridge.onFolderPicked(tree);
+            if (bridge != null) bridge.onFolderPicked(tree);
         } else if (req == Bridge.REQ_VOICE) {
             bridge.onVoiceResult(res, data);
         } else if (req == GoogleSync.REQ_GOOGLE) {
@@ -140,6 +153,7 @@ public class MainActivity extends Activity {
     /** Asks the page to close an open panel first. If nothing was open, leave the app. */
     private void handleBack() {
         // Leave the app only when the page says "nothing is open" (false). If the page did not answer (null: busy, reloading, or an error), stay.
+        if (web == null) { finish(); return; }   // the page is not built yet, so there is nothing open to close
         web.evaluateJavascript("window.zgBack?window.zgBack():false", value -> {
             ZgLog.w("back", "page answered " + value);
             if ("false".equals(value)) finish();
