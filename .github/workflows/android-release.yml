@@ -118,6 +118,17 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: scripts/ci-publish.sh app/build/outputs/apk/full/release/app-full-release.apk
 
+      # One FCM message per published release: every device on the topic hears about it with the app closed.
+      - name: Push update notification (FCM topic)
+        env:
+          FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+        run: |
+          if [ -f "$RUNNER_TEMP/zg-published" ]; then
+            node scripts/ci-push.js
+          else
+            echo "no release published in this run, no push"
+          fi
+
       - name: Summary
         if: always()
         run: |

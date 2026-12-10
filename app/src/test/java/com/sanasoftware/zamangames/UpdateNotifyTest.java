@@ -7,7 +7,7 @@ import org.junit.Test;
 
 /**
  * One record decides whether a version is announced: prefs zg_upd key "notified".
- * The periodic check and the check the app runs when it opens both go through ZgUpdateNotify.shouldNotify,
+ * The FCM push and the check the app runs when it opens both go through ZgUpdateNotify.shouldNotify,
  * so the order they arrive in never produces two notifications for the same version.
  */
 public class UpdateNotifyTest {

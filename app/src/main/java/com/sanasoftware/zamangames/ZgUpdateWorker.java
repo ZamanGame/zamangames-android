@@ -67,7 +67,6 @@ public final class ZgUpdateWorker extends Worker {
             int cur = 0;
             try { cur = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionCode; } catch (Throwable ignored) { }
             JSONObject r = UpdateCheck.parse(body, cur);
-            try { c.getSharedPreferences("zg_upd", Context.MODE_PRIVATE).edit().putLong("checkAt", System.currentTimeMillis()).apply(); } catch (Throwable ignored) { }
             if (!r.optBoolean("newer")) { ZgLog.w("update", "periodic up to date installed=" + cur); return Result.success(); }
             ZgUpdateNotify.showUpdate(c, r.optString("name", ""), r.optInt("code", 0), r.optLong("size", 0));
             ZgLog.w("update", "periodic newer code=" + r.optInt("code", 0) + " name=" + r.optString("name", ""));

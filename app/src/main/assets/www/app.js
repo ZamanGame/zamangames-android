@@ -794,9 +794,11 @@
     var on = true; try { on = A.getUpdateNotify(); } catch (e) { }
     if ($('bgUpdSw')) $('bgUpdSw').className = 'sw' + (on ? ' on' : '');
     var st = {}; try { st = JSON.parse(A.updateStatus() || '{}'); } catch (e) { }
-    var t = on ? 'بنفحص التحديثات كل حوالي 6 ساعات، وأول ما تنزل نسخة جديدة هنبلغك. الفحص مش فوري: النظام ممكن يأخّره ساعات، وبيتبعت بعد ما تفتح التطبيق.' : 'التبليغ بالتحديثات متوقف.';
+    var t = on ? 'هنبلغك أول ما تنزل نسخة جديدة.' : 'التبليغ بالتحديثات متوقف.';
     if (st.notif === 'off') t += ' الإشعارات ممنوعة من النظام، اسمحها من زرار إشعارات التحديث.';
     if (st.wanted > 0 && st.notif === 'off') t += ' فيه نسخة جديدة ومنعناش نبلغك لأن الإشعارات مقفولة.';
+    var ps = ''; try { ps = A.pushState(); } catch (e) { }
+    if (ps === 'unconfigured') t += ' الإشعار الفوري من السيرفر لسه مش متظبط في النسخة دي، والفحص الدوري شغال.';
     if ($('bgUpdHint')) $('bgUpdHint').textContent = t;
     drawPushDiag();
   }
@@ -809,13 +811,24 @@
     if (d < 172800) return 'من ' + Math.round(d / 3600) + ' ساعة';
     return 'من ' + Math.round(d / 86400) + ' يوم';
   }
-  // حالة الإشعارات: مفيش سيرفر ولا اشتراك. الفحص الدوري هو المسار الوحيد، فبنقول إمتى اشتغل وإيه اللي اترسم.
+  // حالة الإشعارات: الإذن والتوكن من النظام، والاشتراك من آخر محاولة سجّلها التطبيق
   function drawPushDiag() {
     var d = null; try { d = JSON.parse(A.pushDiag() || 'null'); } catch (e) { }
     if (!d) return;
     if ($('pdPerm')) $('pdPerm').textContent = d.perm === 'ok' ? 'مسموح' : (d.perm === 'ask' ? 'مرفوض — لازم تسمح من النظام' : 'مقفول من إعدادات الموبايل');
-    if ($('pdCheck')) $('pdCheck').textContent = d.checkAt ? agoAr(d.checkAt) : 'لسه محصلش';
-    var last = d.shownAt ? ('ظهر ' + agoAr(d.shownAt) + ' (كود ' + d.shownCode + ')') : 'مفيش';
+    if ($('pdGms')) {
+      var g = d.gms || '';
+      $('pdGms').textContent = g.indexOf('ok:') === 0 ? 'موجودة (' + g.slice(3) + ')'
+        : (g.indexOf('off:') === 0 ? 'متوقفة (' + g.slice(4) + ')' : (g ? 'مش موجودة — FCM مش هيشتغل على الموبايل ده' : '…'));
+    }
+    var sub = 'مش معروف';
+    if (!d.cfg) sub = 'Firebase مش متظبط في النسخة دي';
+    else if (d.sub === 'ok') sub = 'مشترك — آخر محاولة نجحت ' + agoAr(d.subAt);
+    else if (d.sub) sub = 'فشل: \u2066' + d.sub + '\u2069 ' + agoAr(d.subAt);
+    if ($('pdSub')) $('pdSub').textContent = sub;
+    if ($('pdTok')) $('pdTok').textContent = d.tok === 'ok' ? 'موجود' : (d.tok === 'no-firebase' ? 'مفيش Firebase' : (d.tok ? 'فشل: \u2066' + d.tok + '\u2069' : 'بيتقرا…'));
+    // «وصل» = الرسالة وصلت التطبيق. «الشريط» = النظام نفسه أكد إن الإشعار موجود في الشريط، مش إحنا اللي بنقول.
+    var last = d.pushAt ? ('وصل ' + agoAr(d.pushAt) + ' (كود ' + d.pushCode + ')') : 'مفيش';
     if ($('pdLast')) $('pdLast').textContent = last;
     if ($('pdTray')) {
       var tr = 'لسه محصلش';
@@ -837,6 +850,12 @@
     var ok = false; try { ok = A.testNotif(); } catch (e) { }
     say(ok ? 'بعتناه — بص على شريط الإشعارات.' : 'مقدرتش أطلع إشعار: إذن الإشعارات مقفول.', 3000, ok ? 'ok' : 'err');
     setTimeout(drawPushDiag, 900);
+  };
+  if ($('resubBtn')) $('resubBtn').onclick = function () {
+    try { A.resubscribe(); } catch (e) { }
+    say('بنجدد الاشتراك…', 1500, 'ok');
+    setTimeout(drawPushDiag, 1800);
+    setTimeout(drawPushDiag, 3600);
   };
   drawUpd();
   // opened from the update notification: go straight to the update box

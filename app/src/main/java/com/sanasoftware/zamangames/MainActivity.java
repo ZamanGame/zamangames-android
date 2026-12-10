@@ -26,6 +26,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         ZgLog.init(this); Bridge.confirmPendingUpdate(this);
         new Thread(() -> { try { CoreStore.dropCachedPlayCore(getApplicationContext()); } catch (Throwable ignored) { } }, "zg-cores-clean").start();
+        if (!BuildConfig.PLAY) ZgFcm.sync(this);
         ZgUpdateWorker.schedule(this);   // the 6-hourly check that needs no server: it cancels itself when the setting is off
         openUpdate = getIntent() != null && "update".equals(getIntent().getStringExtra("zg_open"));
         if (openUpdate) {
@@ -107,10 +108,13 @@ public class MainActivity extends Activity {
         if (u != null && "com.sanasoftware.zamangames".equals(u.getScheme()) && bridge != null) bridge.onGoogleRedirect(u);
     }
 
+    private long lastPushSync = 0;
 
     @Override
     protected void onResume() {
         super.onResume();
+        // the topic subscription is not readable from the system, so re-assert it when the app comes back
+        try { long now = System.currentTimeMillis(); if (now - lastPushSync > 3600_000L) { lastPushSync = now; if (!BuildConfig.PLAY) ZgFcm.sync(this); } } catch (Throwable ignored) { }
         try { if (web != null) web.evaluateJavascript("window.zgResume&&window.zgResume()", null); } catch (Exception ignored) { }
     }
 

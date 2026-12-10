@@ -47,7 +47,13 @@
                 <data android:scheme="com.sanasoftware.zamangames" android:path="/oauth2redirect" />
             </intent-filter>
         </activity>
+        <!-- Update pushes (FCM topic zg_updates). Silent on devices without Google Play services. -->
+        <service android:name=".ZgMessagingService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+        </service>
         <receiver android:name=".ZgDismissReceiver" android:exported="false" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="zg_updates" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@android:drawable/stat_sys_download_done" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.sanasoftware.zamangames.fileprovider"
