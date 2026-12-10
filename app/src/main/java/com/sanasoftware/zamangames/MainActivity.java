@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
         // The WebView is built on the *following* frame, so the window with its background is already drawn when the
         // provider loads; posting it on this frame would run before the draw and delay exactly what we measure.
         android.view.Choreographer.getInstance().postFrameCallback(f -> {
-            try { ZgLog.w("startup", "firstframe_ms=" + (android.os.Process.getStartUptimeMillis() - startedAt)); } catch (Throwable ignored) { }
+            try { ZgLog.w("startup", "firstframe_ms=" + (android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis())); } catch (Throwable ignored) { }
             android.view.Choreographer.getInstance().postFrameCallback(f2 -> { try { buildWeb(box); } catch (Throwable t) { ZgLog.w("startup", "webview build failed " + t.getClass().getSimpleName()); } });
         });
         // Android 13+ does not call onBackPressed once the app targets 35: use the back callback.
@@ -105,7 +105,7 @@ public class MainActivity extends Activity {
         { Uri ru = getIntent() == null ? null : getIntent().getData(); if (ru != null && "com.sanasoftware.zamangames".equals(ru.getScheme())) web.post(() -> bridge.onGoogleRedirect(ru)); }
         box.addView(web, new android.widget.FrameLayout.LayoutParams(-1, -1));
         web.loadUrl("file:///android_asset/www/index.html");
-        try { ZgLog.w("startup", "webview_ready_ms=" + (android.os.Process.getStartUptimeMillis() - startedAt)); } catch (Throwable ignored) { }
+        try { ZgLog.w("startup", "webview_ready_ms=" + (android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis())); } catch (Throwable ignored) { }
     }
 
     /** True once when the app was opened from the update notification. */
