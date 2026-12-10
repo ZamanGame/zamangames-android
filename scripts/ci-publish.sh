@@ -42,10 +42,13 @@ if [ -n "${REL_ID:-}" ]; then
   echo "release $TAG already published ($REL_ID), nothing to do (bump versionCode/versionName to release)"
   exit 0
 fi
+# make_latest:"false" above: this repo also publishes the Windows app, and an Android publish must never
+# take over the repo's releases/latest link. The manifest and the push Worker are the Android update path,
+# so nothing here needs the "latest release" badge.
 if [ -z "${REL_ID:-}" ]; then
   REL_ID=$(jq -nc --arg t "$TAG" --arg n "$VERSION_NAME (versionCode $VERSION_CODE)" \
       --arg b "$VERSION_NAME (versionCode $VERSION_CODE)"$'\n\n'"- $NOTES" \
-      '{tag_name:$t, name:$n, body:$b, target_commitish:"main", prerelease:false, draft:false}' \
+      '{tag_name:$t, name:$n, body:$b, target_commitish:"main", prerelease:false, draft:false, make_latest:"false"}' \
     | curl -fsS -X POST -H "$AUTH" -H "$ACCEPT" -H 'Content-Type: application/json' --data-binary @- "$API/releases" \
     | jq -r '.id')
   echo "created release $TAG ($REL_ID)"
