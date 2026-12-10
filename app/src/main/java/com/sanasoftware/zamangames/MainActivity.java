@@ -57,10 +57,12 @@ public class MainActivity extends Activity {
         setContentView(box);
         box.requestApplyInsets();
         // The measurement the startup work is judged by: process start -> the first frame the user can see.
+        // The WebView is built on the *following* frame, so the window with its background is already drawn when the
+        // provider loads; posting it on this frame would run before the draw and delay exactly what we measure.
         android.view.Choreographer.getInstance().postFrameCallback(f -> {
             try { ZgLog.w("startup", "firstframe_ms=" + (android.os.Process.getStartUptimeMillis() - startedAt)); } catch (Throwable ignored) { }
+            android.view.Choreographer.getInstance().postFrameCallback(f2 -> { try { buildWeb(box); } catch (Throwable t) { ZgLog.w("startup", "webview build failed " + t.getClass().getSimpleName()); } });
         });
-        box.post(() -> buildWeb(box));
         // Android 13+ does not call onBackPressed once the app targets 35: use the back callback.
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
