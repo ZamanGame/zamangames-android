@@ -189,12 +189,26 @@ try:
     def label_of(n):
         return ' '.join(filter(None, (n.get('text'), n.get('content-desc')))).strip()
 
+    def settle():
+        # A system ANR dialog ("... isn't responding") sits above the app and
+        # swallows every tap; dismiss it with Wait before matching anything.
+        for t in visible_texts():
+            if "isn't responding" in t or 'لا يستجيب' in t:
+                for label in ('Wait', 'انتظار'):
+                    try:
+                        tap_any([label], 4)
+                        return True
+                    except RuntimeError:
+                        continue
+        return False
+
     def tap_any(labels, seconds=20):
         # Exact label matches win; a substring match is only accepted on a
         # clickable node so body text that merely mentions the label is never
         # tapped.
         until = time.monotonic() + seconds
         while time.monotonic() < until:
+            settle()
             nodes = [n for n in dump() if n.get('bounds') not in ('', '[0,0][0,0]')]
             for want in labels:
                 for n in nodes:
@@ -217,6 +231,7 @@ try:
         until = time.monotonic() + seconds
         stable = 0
         while time.monotonic() < until:
+            settle()
             texts = visible_texts()
             if any('إزاي تلعب' in t for t in texts):
                 stable = 0
@@ -244,7 +259,7 @@ try:
 
     adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow', check=False)
     boot_app()
-    assert dismiss_tutorial(120), 'Update card never became reachable behind the tutorial'
+    assert dismiss_tutorial(210), 'Update card never became reachable behind the tutorial'
     adb('emu', 'network', 'speed', '2200')
     for attempt in (1, 2, 3):
         print('Tapped download control:', tap_any(DOWNLOAD, 75), flush=True)
