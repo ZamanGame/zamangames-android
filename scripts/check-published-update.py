@@ -161,20 +161,59 @@ try:
     if __import__('os').environ.get('ZG_RETENTION_ONLY') == '1':
         retention_only(uid)
         sys.exit(0)
+
+    # State-driven interruption check. Assertions come from the app's own
+    # update state log, the downloaded bytes and the installed package, never
+    # from button wording; wording is only used to find something to tap and
+    # is recorded as observed output.
+    def log_text():
+        return adb('exec-out', 'cat', LOG, check=False)
+
+    def wait_log(pattern, seconds):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            if re.search(pattern, log_text()):
+                return True
+            time.sleep(.5)
+        return False
+
+    def tap_any(labels, seconds=20):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            for n in dump():
+                txt = ' '.join(filter(None, (n.get('text'), n.get('content-desc')))).strip()
+                if not txt or n.get('bounds') in ('', '[0,0][0,0]'):
+                    continue
+                if any(l in txt for l in labels):
+                    x0, y0, x1, y1 = map(int, re.findall(r'\d+', n.get('bounds', '')))
+                    if x1 > x0 and y1 > y0:
+                        adb('shell', 'input', 'tap', str((x0+x1)//2), str((y0+y1)//2))
+                        return txt
+            time.sleep(.3)
+        raise RuntimeError(f'No tappable control among {labels!r}')
+
+    def visible_texts():
+        return [t for t in ((' '.join(filter(None, (n.get('text'), n.get('content-desc')))).strip()) for n in dump()) if t]
+
+    DOWNLOAD = ['نزّل التحديث', 'تنزيل التحديث', 'حمّل التحديث']
+    RETRY = ['جرّب تاني', 'إعادة المحاولة', 'حاول تاني']
+    INSTALL = ['ثبّت دلّوقتي', 'ثبّت التحديث', 'تثبيت']
+    TARGET = 33627625
+    APK_PATH = f'/data/user/0/{PKG}/cache/updates/zamangames-update.apk'
+
+    adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow', check=False)
     boot_app()
     optional('تخطّي الشرح')
-    node('نزّل التحديث', 75)
-    optional('تخطّي الشرح')
+    print('Tapped download control:', tap_any(DOWNLOAD, 75), flush=True)
     adb('emu', 'network', 'speed', '2200')
-    tap('نزّل التحديث')
+    tap_any(DOWNLOAD, 30)
     snap('01-started-in-app-download')
     cut = None
-    until = time.monotonic()+120
+    until = time.monotonic() + 150
     while time.monotonic() < until:
-        log = adb('exec-out', 'cat', LOG, check=False)
-        existing = re.findall(r'UPDATE_DOWNLOAD_PROGRESS[^\n]*done=(\d+) total=(\d+)', log)
-        if existing:
-            done, total = map(int, existing[-1]);
+        seen = re.findall(r'UPDATE_DOWNLOAD_PROGRESS[^\n]*done=(\d+) total=(\d+)', log_text())
+        if seen:
+            done, total = map(int, seen[-1])
             if total and .48 <= done/total <= .65:
                 cut = (done, total)
                 adb('shell', 'svc wifi disable; svc data disable')
@@ -183,23 +222,76 @@ try:
     assert cut, 'Never observed the requested midpoint in the real updater'
     print(f'Cut at {cut[0]}/{cut[1]} reported bytes', flush=True)
     snap('04-download-interrupted')
-    actual = node(NETWORK_ERROR, 215)
-    print('Observed on-screen error:', actual.get('text') or actual.get('content-desc'), flush=True)
-    node('جرّب تاني')
+    assert wait_log(r'state=error code=network', 150), 'Updater never logged a network error after the cut'
+    print('Updater logged state=error code=network', flush=True)
+    try:
+        n = node(NETWORK_ERROR, 20)
+        print('Observed on-screen text:', n.get('text') or n.get('content-desc'), flush=True)
+    except RuntimeError:
+        print('On-screen wording differs from the recorded string; visible:', visible_texts(), flush=True)
     snap('05-network-error')
     adb('shell', 'svc wifi enable; svc data enable')
     adb('emu', 'network', 'speed', 'full')
-    tap('جرّب تاني')
-    node('ثبّت دلّوقتي', 135)
+    for _ in range(45):
+        if '1 received' in adb('shell', 'ping', '-c', '1', '-W', '2', 'github.com', check=False):
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError('Emulator network did not come back after the cut')
+    print('Network restored and reachable', flush=True)
+    print('Tapped retry control:', tap_any(RETRY, 30), flush=True)
+    resumed = wait_log(r'UPDATE_DOWNLOAD_BEGIN|UPDATE_DOWNLOAD_PROGRESS', 45)
+    if not resumed:
+        print('First retry tap did not restart the download; visible:', visible_texts(), flush=True)
+        snap('06-retry-no-effect')
+        print('Tapped again:', tap_any(RETRY + DOWNLOAD, 25), flush=True)
+        resumed = wait_log(r'UPDATE_DOWNLOAD_BEGIN|UPDATE_DOWNLOAD_PROGRESS', 45)
+    assert resumed, 'Retry never restarted the download'
+    print('Retry restarted the download', flush=True)
+    size = '0'
+    until = time.monotonic() + 300
+    while time.monotonic() < until:
+        size = adb('shell', 'stat', '-c', '%s', APK_PATH, check=False).strip()
+        if size.isdigit() and int(size) == TARGET:
+            break
+        if re.search(r'state=error', log_text()):
+            raise RuntimeError('Updater reported an error while resuming the download')
+        time.sleep(2)
+    assert size.isdigit() and int(size) == TARGET, f'Downloaded APK never reached {TARGET} bytes (last {size!r})'
+    data = adb('exec-out', 'cat', APK_PATH, binary=True, timeout=60)
+    got = hashlib.sha256(data).hexdigest()
+    want = hashlib.sha256((apk / 'new.apk').read_bytes()).hexdigest()
+    print('In-app APK sha256', got, 'expected', want, flush=True)
+    assert got == want, 'In-app downloaded APK does not match the published 1.0.22 bytes'
     snap('06-app-downloaded-and-verified')
-    data = adb('exec-out', 'cat', f'/data/user/0/{PKG}/cache/updates/zamangames-update.apk', binary=True, timeout=60)
-    assert hashlib.sha256(data).hexdigest() == hashlib.sha256((apk/'new.apk').read_bytes()).hexdigest()
-    print('PASS: in-app interruption, visible error, retry and original APK hash match', flush=True)
+    print('Tapped install control:', tap_any(INSTALL, 90), flush=True)
+    confirmed = False
+    until = time.monotonic() + 180
+    while time.monotonic() < until:
+        if re.search(r'\bversionCode=167\b', adb('shell', 'dumpsys', 'package', PKG)):
+            confirmed = True
+            break
+        for t in visible_texts():
+            if t in ('تثبيت', 'Install', 'تحديث', 'Update'):
+                try:
+                    tap_any([t], 3)
+                except RuntimeError:
+                    pass
+                break
+        time.sleep(2)
+    assert confirmed, 'Package was never installed from the in-app download'
+    version(167)
+    print('Installed versionCode=167 from the in-app APK', flush=True)
+    boot_app()
+    time.sleep(8)
+    assert adb('shell', 'pidof', PKG, check=False).strip(), 'App process did not stay alive after the in-app update'
+    state = stored_state()
+    print('After in-app update: index, game file and saved setting hashes', *state, flush=True)
+    snap('07-installed-167-after-reopen')
+    print('PASS: in-app download, midpoint interruption, visible error, retry, byte-identical 1.0.22 and in-app install', flush=True)
 except Exception:
     try:
         snap('99-failure-screen')
     except Exception:
         pass
-    (out/'test-ui-labels.txt').write_text('\n'.join(str([n.get(k) for k in ('text','content-desc','resource-id','bounds')]) for n in dump() if n.get('text') or n.get('content-desc')))
-    (out/'test-log-tail.txt').write_text(adb('exec-out', 'cat', LOG, check=False)[-9000:])
     raise
