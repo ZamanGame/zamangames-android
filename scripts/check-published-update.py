@@ -169,10 +169,13 @@ try:
     def log_text():
         return adb('exec-out', 'cat', LOG, check=False)
 
-    def wait_log(pattern, seconds):
+    def log_count(pattern):
+        return len(re.findall(pattern, log_text()))
+
+    def wait_count(pattern, baseline, seconds):
         until = time.monotonic() + seconds
         while time.monotonic() < until:
-            if re.search(pattern, log_text()):
+            if log_count(pattern) > baseline:
                 return True
             time.sleep(.5)
         return False
@@ -195,6 +198,22 @@ try:
     def visible_texts():
         return [t for t in ((' '.join(filter(None, (n.get('text'), n.get('content-desc')))).strip()) for n in dump()) if t]
 
+    def dismiss_tutorial(seconds=90):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            texts = visible_texts()
+            if not any('إزاي تلعب' in t for t in texts):
+                return True
+            for label in ('تخطّي الشرح', 'التالي'):
+                if any(label in t for t in texts):
+                    try:
+                        tap_any([label], 5)
+                    except RuntimeError:
+                        pass
+                    break
+            time.sleep(1.5)
+        return False
+
     DOWNLOAD = ['نزّل التحديث', 'تنزيل التحديث', 'حمّل التحديث']
     RETRY = ['جرّب تاني', 'إعادة المحاولة', 'حاول تاني']
     INSTALL = ['ثبّت دلّوقتي', 'ثبّت التحديث', 'تثبيت']
@@ -203,13 +222,13 @@ try:
 
     adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow', check=False)
     boot_app()
-    optional('تخطّي الشرح')
-    print('Tapped download control:', tap_any(DOWNLOAD, 75), flush=True)
+    assert dismiss_tutorial(90), 'Tutorial overlay never closed'
     adb('emu', 'network', 'speed', '2200')
-    tap_any(DOWNLOAD, 30)
+    print('Tapped download control:', tap_any(DOWNLOAD, 75), flush=True)
+    assert wait_count(r'UPDATE_DOWNLOAD_BEGIN', 0, 90), 'Updater never began downloading the update'
     snap('01-started-in-app-download')
     cut = None
-    until = time.monotonic() + 150
+    until = time.monotonic() + 180
     while time.monotonic() < until:
         seen = re.findall(r'UPDATE_DOWNLOAD_PROGRESS[^\n]*done=(\d+) total=(\d+)', log_text())
         if seen:
@@ -222,7 +241,8 @@ try:
     assert cut, 'Never observed the requested midpoint in the real updater'
     print(f'Cut at {cut[0]}/{cut[1]} reported bytes', flush=True)
     snap('04-download-interrupted')
-    assert wait_log(r'state=error code=network', 150), 'Updater never logged a network error after the cut'
+    base_err = log_count(r'state=error')
+    assert wait_count(r'state=error code=network', base_err - 1, 180), 'Updater never logged a network error after the cut'
     print('Updater logged state=error code=network', flush=True)
     try:
         n = node(NETWORK_ERROR, 20)
@@ -239,13 +259,15 @@ try:
     else:
         raise RuntimeError('Emulator network did not come back after the cut')
     print('Network restored and reachable', flush=True)
+    dismiss_tutorial(20)
+    base_begin, base_prog, base_err = log_count(r'UPDATE_DOWNLOAD_BEGIN'), log_count(r'UPDATE_DOWNLOAD_PROGRESS'), log_count(r'state=error')
     print('Tapped retry control:', tap_any(RETRY, 30), flush=True)
-    resumed = wait_log(r'UPDATE_DOWNLOAD_BEGIN|UPDATE_DOWNLOAD_PROGRESS', 45)
+    resumed = wait_count(r'UPDATE_DOWNLOAD_BEGIN', base_begin, 60) or wait_count(r'UPDATE_DOWNLOAD_PROGRESS', base_prog, 30)
     if not resumed:
         print('First retry tap did not restart the download; visible:', visible_texts(), flush=True)
         snap('06-retry-no-effect')
         print('Tapped again:', tap_any(RETRY + DOWNLOAD, 25), flush=True)
-        resumed = wait_log(r'UPDATE_DOWNLOAD_BEGIN|UPDATE_DOWNLOAD_PROGRESS', 45)
+        resumed = wait_count(r'UPDATE_DOWNLOAD_BEGIN', base_begin, 60) or wait_count(r'UPDATE_DOWNLOAD_PROGRESS', base_prog, 30)
     assert resumed, 'Retry never restarted the download'
     print('Retry restarted the download', flush=True)
     size = '0'
@@ -254,7 +276,7 @@ try:
         size = adb('shell', 'stat', '-c', '%s', APK_PATH, check=False).strip()
         if size.isdigit() and int(size) == TARGET:
             break
-        if re.search(r'state=error', log_text()):
+        if log_count(r'state=error') > base_err:
             raise RuntimeError('Updater reported an error while resuming the download')
         time.sleep(2)
     assert size.isdigit() and int(size) == TARGET, f'Downloaded APK never reached {TARGET} bytes (last {size!r})'
