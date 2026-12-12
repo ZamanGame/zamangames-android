@@ -295,14 +295,14 @@ try:
     adb('shell', 'svc wifi enable; svc data enable')
     adb('emu', 'network', 'speed', 'full')
     reachable = False
-    out = ''
+    ping_out = ''
     for _ in range(30):
-        out = adb('shell', 'ping', '-c', '1', '-W', '2', 'github.com', check=False)
-        if '1 received' in out or '1 packets received' in out:
+        ping_out = adb('shell', 'ping', '-c', '1', '-W', '2', 'github.com', check=False)
+        if '1 received' in ping_out or '1 packets received' in ping_out:
             reachable = True
             break
         time.sleep(2)
-    print('Network restored; ping reachable =', reachable, '|', ' '.join(out.split())[:200], flush=True)
+    print('Network restored; ping reachable =', reachable, '|', ' '.join(ping_out.split())[:200], flush=True)
     dismiss_tutorial(20)
     base_begin, base_prog, base_err = log_count(r'UPDATE_DOWNLOAD_BEGIN'), log_count(r'UPDATE_DOWNLOAD_PROGRESS'), log_count(r'state=error')
     print('Tapped retry control:', tap_any(RETRY, 30), flush=True)
