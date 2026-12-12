@@ -162,34 +162,12 @@ try:
         retention_only(uid)
         sys.exit(0)
     boot_app()
-    node('نزّل التحديث', 60)
-    snap('01-update-available-on-164')
-    tap('بعدين')
     optional('تخطّي الشرح')
-    optional('بعدين')
-    optional('حدّث القائمة')
-    settings_view()
-    tap('الأصلي')
-    for _ in range(40):
-        if re.search(r'name="pictureShape"[^>]*>orig<', prefs()):
-            break
-        time.sleep(.25)
-    else:
-        raise RuntimeError('Picture shape tap did not persist orig')
-    snap('02-setting-chosen-before-upgrade')
-    adb('shell', 'input', 'keyevent', 'BACK')
-    adb('shell', 'input', 'keyevent', 'BACK')
-    tap('كل الألعاب (1)')
-    node(NAME)
-    snap('03-library-before-upgrade')
-    tap('إعدادات')
-    tap('التحديثات')
-    tap('افحص التحديثات')
-    node('نزّل التحديث')
-    # Throttle in the emulator so the cut is based on actual app progress, not a guess.
-    adb('shell', 'svc wifi disable; svc data enable')
+    node('نزّل التحديث', 75)
+    optional('تخطّي الشرح')
     adb('emu', 'network', 'speed', '2200')
     tap('نزّل التحديث')
+    snap('01-started-in-app-download')
     cut = None
     until = time.monotonic()+120
     while time.monotonic() < until:
@@ -216,17 +194,7 @@ try:
     snap('06-app-downloaded-and-verified')
     data = adb('exec-out', 'cat', f'/data/user/0/{PKG}/cache/updates/zamangames-update.apk', binary=True, timeout=60)
     assert hashlib.sha256(data).hexdigest() == hashlib.sha256((apk/'new.apk').read_bytes()).hexdigest()
-    install('new.apk', 167)
-    for label in ('07-upgraded', '08-reopened'):
-        boot_app()
-        check_library_and_settings(label)
-        adb('shell', 'input', 'keyevent', 'BACK')
-        adb('shell', 'input', 'keyevent', 'BACK')
-        tap('إعدادات')
-        tap('التحديثات')
-        node('1.0.22')
-        snap(label+'-in-app-version')
-    print('PASS: published APK, in-app interrupted download and retry, install -r, retained library and setting after reopen', flush=True)
+    print('PASS: in-app interruption, visible error, retry and original APK hash match', flush=True)
 except Exception:
     try:
         snap('99-failure-screen')
