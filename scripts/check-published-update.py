@@ -41,7 +41,7 @@ def node(text, seconds=30):
     until = time.monotonic() + seconds
     while time.monotonic() < until:
         for n in dump():
-            if any(text in n.get(k, '') for k in ('text', 'content-desc', 'resource-id')):
+            if any(text in n.get(k, '') for k in ('text', 'content-desc', 'resource-id')) and n.get('bounds') not in ('', '[0,0][0,0]'):
                 return n
         time.sleep(.3)
     raise RuntimeError(f'Not visible: {text!r}')
@@ -84,7 +84,7 @@ def prefs():
 
 
 def settings_view():
-    tap('gear')
+    tap('إعدادات')
     tap('الصورة والشاشة')
 
 
@@ -118,6 +118,8 @@ try:
     node('نزّل التحديث', 60)
     snap('01-update-available-on-164')
     tap('بعدين')
+    optional('تخطّي الشرح')
+    optional('بعدين')
     optional('حدّث القائمة')
     settings_view()
     tap('الأصلي')
@@ -127,7 +129,7 @@ try:
     tap('المكتبة')
     node(NAME)
     snap('03-library-before-upgrade')
-    tap('gear')
+    tap('إعدادات')
     tap('التحديثات')
     tap('افحص التحديثات')
     node('نزّل التحديث')
@@ -155,7 +157,7 @@ try:
     snap('05-network-error')
     adb('shell', 'svc wifi enable; svc data enable')
     adb('emu', 'network', 'speed', 'full')
-    tap('updCardGo')
+    tap('جرّب تاني')
     node('ثبّت دلّوقتي', 135)
     snap('06-app-downloaded-and-verified')
     data = adb('exec-out', 'cat', f'/data/user/0/{PKG}/cache/updates/zamangames-update.apk', binary=True, timeout=60)
@@ -166,7 +168,7 @@ try:
         check_library_and_settings(label)
         adb('shell', 'input', 'keyevent', 'BACK')
         adb('shell', 'input', 'keyevent', 'BACK')
-        tap('gear')
+        tap('إعدادات')
         tap('التحديثات')
         node('1.0.22')
         snap(label+'-in-app-version')
@@ -176,5 +178,6 @@ except Exception:
         snap('99-failure-screen')
     except Exception:
         pass
+    (out/'test-ui-labels.txt').write_text('\n'.join(str([n.get(k) for k in ('text','content-desc','resource-id','bounds')]) for n in dump() if n.get('text') or n.get('content-desc')))
     (out/'test-log-tail.txt').write_text(adb('exec-out', 'cat', LOG, check=False)[-9000:])
     raise
