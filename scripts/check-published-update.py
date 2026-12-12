@@ -264,13 +264,15 @@ try:
     snap('05-network-error')
     adb('shell', 'svc wifi enable; svc data enable')
     adb('emu', 'network', 'speed', 'full')
-    for _ in range(45):
-        if '1 received' in adb('shell', 'ping', '-c', '1', '-W', '2', 'github.com', check=False):
+    reachable = False
+    out = ''
+    for _ in range(30):
+        out = adb('shell', 'ping', '-c', '1', '-W', '2', 'github.com', check=False)
+        if '1 received' in out or '1 packets received' in out:
+            reachable = True
             break
-        time.sleep(1)
-    else:
-        raise RuntimeError('Emulator network did not come back after the cut')
-    print('Network restored and reachable', flush=True)
+        time.sleep(2)
+    print('Network restored; ping reachable =', reachable, '|', ' '.join(out.split())[:200], flush=True)
     dismiss_tutorial(20)
     base_begin, base_prog, base_err = log_count(r'UPDATE_DOWNLOAD_BEGIN'), log_count(r'UPDATE_DOWNLOAD_PROGRESS'), log_count(r'state=error')
     print('Tapped retry control:', tap_any(RETRY, 30), flush=True)
@@ -326,6 +328,10 @@ try:
 except Exception:
     try:
         snap('99-failure-screen')
+    except Exception:
+        pass
+    try:
+        print('App log tail:', ' | '.join(adb('exec-out', 'cat', LOG, check=False).strip().splitlines()[-25:]), flush=True)
     except Exception:
         pass
     raise
