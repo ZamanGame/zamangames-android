@@ -253,7 +253,7 @@ try:
 
     DOWNLOAD = ['نزّل التحديث', 'تنزيل التحديث', 'حمّل التحديث']
     RETRY = ['جرّب تاني', 'إعادة المحاولة', 'حاول تاني']
-    INSTALL = ['ثبّت دلّوقتي', 'ثبّت التحديث', 'تثبيت']
+    INSTALL = ['ثبّت دلّوقتي', 'ثبّت التحديث', 'تثبيت', 'Update', 'Install']
     TARGET = 33627625
     APK_PATH = f'/data/user/0/{PKG}/cache/updates/zamangames-update.apk'
 
