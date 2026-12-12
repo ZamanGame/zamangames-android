@@ -98,6 +98,50 @@ def check_library_and_settings(label):
     snap(label+'-settings')
 
 
+def stored_state():
+    base = f'/data/user/0/{PKG}'
+    library = adb('exec-out', 'cat', base+'/files/list-cache.json', binary=True, check=False)
+    assert NAME.encode() in library, 'App library cache does not yet contain the test game'
+    saved = prefs()
+    assert re.search(r'name="pictureShape"[^>]*>orig<', saved), 'Saved pictureShape=orig missing'
+    fixture = adb('exec-out', 'cat', '/sdcard/ZamanGames/NES/'+NAME+'.nes', binary=True, check=False)
+    assert fixture == b'fixture for library index only'
+    return tuple(hashlib.sha256(x).hexdigest() for x in (library, fixture, b'pictureShape=orig'))
+
+
+def retention_only(uid):
+    base = f'/data/user/0/{PKG}'
+    adb('shell', 'am', 'force-stop', PKG)
+    adb('shell', f'''printf '%s' '<map><string name="pictureShape">orig</string></map>' > {base}/shared_prefs/zaman.xml && chown {uid}:{uid} {base}/shared_prefs/zaman.xml && restorecon {base}/shared_prefs/zaman.xml''')
+    boot_app()
+    for _ in range(60):
+        try:
+            before = stored_state()
+            break
+        except AssertionError:
+            time.sleep(1)
+    else:
+        raise RuntimeError('App did not generate a library index that contains the fixture')
+    snap('01-before-upgrade')
+    adb('shell', 'am', 'force-stop', PKG)
+    before = stored_state()
+    print('164: index, game file and chosen setting hashes', *before, flush=True)
+    install('new.apk', 167)
+    after_install = stored_state()
+    assert after_install == before, 'Data changed during install -r'
+    print('167 before launch: index, game file and chosen setting hashes', *after_install, flush=True)
+    for name in ('02-after-upgrade', '03-after-reopen'):
+        boot_app()
+        time.sleep(8)
+        assert adb('shell', 'pidof', PKG, check=False).strip(), 'App process did not stay alive'
+        version(167)
+        after_open = stored_state()
+        assert after_open[1:] == before[1:], 'Game file or saved setting changed after reopen'
+        print(name, 'versionCode=167; index still contains fixture; hashes', *after_open, flush=True)
+        snap(name)
+    print('PASS: same two published APKs; install -r kept private library index, game file and pictureShape=orig; app opened twice', flush=True)
+
+
 try:
     print('Android', adb('shell', 'getprop', 'ro.build.version.release').strip(),
           'SDK', adb('shell', 'getprop', 'ro.build.version.sdk').strip(),
@@ -114,6 +158,9 @@ try:
     adb('shell', 'appops', 'set', PKG, 'MANAGE_EXTERNAL_STORAGE', 'allow')
     adb('shell', 'pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS', check=False)
     adb('shell', "mkdir -p /sdcard/ZamanGames/NES; printf 'fixture for library index only' > '/sdcard/ZamanGames/NES/Zaman Update Retention Fixture.nes'")
+    if __import__('os').environ.get('ZG_RETENTION_ONLY') == '1':
+        retention_only(uid)
+        sys.exit(0)
     boot_app()
     node('نزّل التحديث', 60)
     snap('01-update-available-on-164')

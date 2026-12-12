@@ -39,7 +39,7 @@ jobs:
           emulator-boot-timeout: 480
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: python3 scripts/check-published-update.py "$RUNNER_TEMP/zg-apks" artifacts
+          script: ZG_RETENTION_ONLY=1 python3 scripts/check-published-update.py "$RUNNER_TEMP/zg-apks" artifacts
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
