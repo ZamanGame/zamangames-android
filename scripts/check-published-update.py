@@ -89,7 +89,7 @@ def settings_view():
 
 
 def check_library_and_settings(label):
-    tap('المكتبة')
+    tap('كل الألعاب (1)')
     node(NAME)
     snap(label+'-library')
     settings_view()
@@ -123,10 +123,16 @@ try:
     optional('حدّث القائمة')
     settings_view()
     tap('الأصلي')
+    for _ in range(40):
+        if re.search(r'name="pictureShape"[^>]*>orig<', prefs()):
+            break
+        time.sleep(.25)
+    else:
+        raise RuntimeError('Picture shape tap did not persist orig')
     snap('02-setting-chosen-before-upgrade')
     adb('shell', 'input', 'keyevent', 'BACK')
     adb('shell', 'input', 'keyevent', 'BACK')
-    tap('المكتبة')
+    tap('كل الألعاب (1)')
     node(NAME)
     snap('03-library-before-upgrade')
     tap('إعدادات')
@@ -134,6 +140,7 @@ try:
     tap('افحص التحديثات')
     node('نزّل التحديث')
     # Throttle in the emulator so the cut is based on actual app progress, not a guess.
+    adb('shell', 'svc wifi disable; svc data enable')
     adb('emu', 'network', 'speed', '2200')
     tap('نزّل التحديث')
     cut = None
