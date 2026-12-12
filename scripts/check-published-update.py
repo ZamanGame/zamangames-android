@@ -200,17 +200,24 @@ try:
 
     def dismiss_tutorial(seconds=90):
         until = time.monotonic() + seconds
+        stable = 0
         while time.monotonic() < until:
             texts = visible_texts()
-            if not any('إزاي تلعب' in t for t in texts):
-                return True
-            for label in ('تخطّي الشرح', 'التالي'):
-                if any(label in t for t in texts):
-                    try:
-                        tap_any([label], 5)
-                    except RuntimeError:
-                        pass
-                    break
+            if any('إزاي تلعب' in t for t in texts):
+                stable = 0
+                for label in ('تخطّي الشرح', 'التالي'):
+                    if any(label in t for t in texts):
+                        try:
+                            tap_any([label], 5)
+                        except RuntimeError:
+                            pass
+                        break
+                time.sleep(2)
+                continue
+            if any(('نزّل التحديث' in t) or ('تحديث جديد' in t) for t in texts):
+                stable += 1
+                if stable >= 3:
+                    return True
             time.sleep(1.5)
         return False
 
@@ -222,10 +229,15 @@ try:
 
     adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow', check=False)
     boot_app()
-    assert dismiss_tutorial(90), 'Tutorial overlay never closed'
+    assert dismiss_tutorial(120), 'Update card never became reachable behind the tutorial'
     adb('emu', 'network', 'speed', '2200')
-    print('Tapped download control:', tap_any(DOWNLOAD, 75), flush=True)
-    assert wait_count(r'UPDATE_DOWNLOAD_BEGIN', 0, 90), 'Updater never began downloading the update'
+    for attempt in (1, 2, 3):
+        print('Tapped download control:', tap_any(DOWNLOAD, 75), flush=True)
+        if wait_count(r'UPDATE_DOWNLOAD_BEGIN', 0, 45):
+            break
+        print(f'No download after tap {attempt}; visible:', visible_texts(), flush=True)
+        dismiss_tutorial(30)
+    assert log_count(r'UPDATE_DOWNLOAD_BEGIN') > 0, 'Updater never began downloading the update'
     snap('01-started-in-app-download')
     cut = None
     until = time.monotonic() + 180
