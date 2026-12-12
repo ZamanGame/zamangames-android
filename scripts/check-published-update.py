@@ -180,20 +180,35 @@ try:
             time.sleep(.5)
         return False
 
+    def tap_node(n):
+        x0, y0, x1, y1 = map(int, re.findall(r'\d+', n.get('bounds', '')))
+        if x1 <= x0 or y1 <= y0:
+            raise RuntimeError('Element has no tappable bounds')
+        adb('shell', 'input', 'tap', str((x0+x1)//2), str((y0+y1)//2))
+
+    def label_of(n):
+        return ' '.join(filter(None, (n.get('text'), n.get('content-desc')))).strip()
+
     def tap_any(labels, seconds=20):
+        # Exact label matches win; a substring match is only accepted on a
+        # clickable node so body text that merely mentions the label is never
+        # tapped.
         until = time.monotonic() + seconds
         while time.monotonic() < until:
-            for n in dump():
-                txt = ' '.join(filter(None, (n.get('text'), n.get('content-desc')))).strip()
-                if not txt or n.get('bounds') in ('', '[0,0][0,0]'):
-                    continue
-                if any(l in txt for l in labels):
-                    x0, y0, x1, y1 = map(int, re.findall(r'\d+', n.get('bounds', '')))
-                    if x1 > x0 and y1 > y0:
-                        adb('shell', 'input', 'tap', str((x0+x1)//2), str((y0+y1)//2))
-                        return txt
+            nodes = [n for n in dump() if n.get('bounds') not in ('', '[0,0][0,0]')]
+            for want in labels:
+                for n in nodes:
+                    if label_of(n) == want:
+                        tap_node(n)
+                        return want
+            for want in labels:
+                for n in nodes:
+                    if want in label_of(n) and (n.get('clickable') == 'true' or n.get('class', '').endswith('Button')):
+                        tap_node(n)
+                        return label_of(n)
             time.sleep(.3)
-        raise RuntimeError(f'No tappable control among {labels!r}')
+        clickables = [label_of(n) for n in dump() if n.get('clickable') == 'true' and label_of(n)]
+        raise RuntimeError(f'No tappable control among {labels!r}; clickable labels: {clickables}')
 
     def visible_texts():
         return [t for t in ((' '.join(filter(None, (n.get('text'), n.get('content-desc')))).strip()) for n in dump()) if t]
