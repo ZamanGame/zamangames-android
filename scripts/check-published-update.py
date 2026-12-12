@@ -258,8 +258,20 @@ try:
     APK_PATH = f'/data/user/0/{PKG}/cache/updates/zamangames-update.apk'
 
     adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow', check=False)
+    base_dir = f'/data/user/0/{PKG}'
+    adb('shell', 'am', 'force-stop', PKG)
+    adb('shell', f'''printf '%s' '<map><string name="pictureShape">orig</string></map>' > {base_dir}/shared_prefs/zaman.xml && chown {uid}:{uid} {base_dir}/shared_prefs/zaman.xml && restorecon {base_dir}/shared_prefs/zaman.xml''')
     boot_app()
     assert dismiss_tutorial(210), 'Update card never became reachable behind the tutorial'
+    before_state = None
+    for _ in range(60):
+        try:
+            before_state = stored_state()
+            break
+        except AssertionError:
+            time.sleep(1)
+    assert before_state, 'App never wrote a library index that contains the fixture'
+    print('Before update: index, game file and saved setting hashes', *before_state, flush=True)
     adb('emu', 'network', 'speed', '2200')
     for attempt in (1, 2, 3):
         print('Tapped download control:', tap_any(DOWNLOAD, 75), flush=True)
@@ -352,6 +364,7 @@ try:
     time.sleep(8)
     assert adb('shell', 'pidof', PKG, check=False).strip(), 'App process did not stay alive after the in-app update'
     state = stored_state()
+    assert state[1:] == before_state[1:], 'Game file or saved setting changed during the in-app update'
     print('After in-app update: index, game file and saved setting hashes', *state, flush=True)
     snap('07-installed-167-after-reopen')
     print('PASS: in-app download, midpoint interruption, visible error, retry, byte-identical 1.0.22 and in-app install', flush=True)
